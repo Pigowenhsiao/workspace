@@ -1,0 +1,10 @@
+fix(finance-cron): export EXPECTED_TOTAL_TICKERS from watchlist + fix escaped backticks
+
+C1 coverage gate compares fetched count against EXPECTED_TOTAL_TICKERS, which
+defaults to a hardcoded 32 (size of research-heartbeat watchlist, still carries
+PLTR). The post-market finance-cron reads finance-watchlist.json (31 tickers),
+so C1 always FAILed with total=31/32 even when all 31 fetched OK.
+run_loop.sh already exports the real size; mirror that here.
+
+Also fix the summary renderer emitting a literal backslash-backtick instead of
+a backtick in the Files section (Python SyntaxWarning: invalid escape sequence).

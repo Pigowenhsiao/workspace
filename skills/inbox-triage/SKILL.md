@@ -5,13 +5,13 @@ description: >
   location, update MOCs, extract action items, and generate a daily digest. Triggers:
   EN: "triage the inbox", "clean up the inbox", "sort my notes", "empty inbox", "file my notes", "process the inbox".
   IT: "smista l'inbox", "svuota l'inbox", "ordina le note", "triage dell'inbox", "processa l'inbox".
-  FR: "trier la boite de rÃ©ception", "vider l'inbox", "classer mes notes".
+  FR: "trier la boite de réception", "vider l'inbox", "classer mes notes".
   ES: "clasificar la bandeja de entrada", "vaciar el inbox", "ordenar mis notas".
   DE: "Inbox sortieren", "Inbox leeren", "Notizen einordnen".
   PT: "triagem da inbox", "esvaziar a inbox", "organizar minhas notas".
 ---
 
-# Inbox Triage â€” Intelligent Inbox Processing & Filing
+# Inbox Triage — Intelligent Inbox Processing & Filing
 
 Always respond to the user in their language. Match the language the user writes in.
 
@@ -25,48 +25,48 @@ Before processing any notes, read `Meta/user-profile.md` to understand the user'
 
 ## Vault Index Usage
 
-åœ¨æ‰¹æ¬¡è™•ç† `00-Inbox/` å‰ï¼Œå„ªå…ˆä½¿ç”¨ vault index å…ˆç¸®å°å€™é¸ï¼Œè€Œä¸æ˜¯ç›´æŽ¥å°æ•´å€‹ vault åšé‡æŽƒã€‚
+在批次處理 `00-Inbox/` 前，優先使用 vault index 先縮小候選，而不是直接對整個 vault 做重掃。
 
-- Vault rootï¼š
+- Vault root：
   `C:\Users\hsi67063\Box\00-home-pigo.hsiao\VBA\Pigo_Obsidian`
-- Query toolï¼š
+- Query tool：
   `C:\Users\hsi67063\Box\00-home-pigo.hsiao\VBA\Pigo_Obsidian\.vault-index\query_vault.py`
 
 ### Before Filing Each Note
 
-å„ªå…ˆæŸ¥ï¼š
+優先查：
 
 - `duplicate-candidates`
 - `by-classification`
-- å¿…è¦æ™‚ç”¨ `related-notes`
+- 必要時用 `related-notes`
 
-ç”¨é€”ï¼š
+用途：
 
-- åˆ¤æ–·æ˜¯å¦å…¶å¯¦å·²æœ‰æ­£å¼ç‰ˆæœ¬
-- æ‰¾æœ€å¯èƒ½çš„åˆ†é¡žè·¯å¾‘èˆ‡æ—¢æœ‰ä¸»é¡Œç¾¤
-- æ‰¾æ‡‰è©²äº’é€£çš„ç›¸é„°ç­†è¨˜
+- 判斷是否其實已有正式版本
+- 找最可能的分類路徑與既有主題群
+- 找應該互連的相鄰筆記
 
 ### During Batch Triage
 
-å¯ç”¨ï¼š
+可用：
 
 - `fts`
 - `links-to`
 - `links-from`
 
-ç”¨é€”ï¼š
+用途：
 
-- æ‰¾åŒä¸»é¡Œç­†è¨˜ç¾¤
-- ç¢ºèªé€™ç¯‡è‹¥ç§»å‹•å¾Œæ˜¯å¦èƒ½è¢«æ—¢æœ‰ MOC / ä¸»é¡Œé ç™¼ç¾
-- é™ä½Žé‡è¤‡å»ºæª”èˆ‡éŒ¯èª¤æ­¸æª”
+- 找同主題筆記群
+- 確認這篇若移動後是否能被既有 MOC / 主題頁發現
+- 降低重複建檔與錯誤歸檔
 
 ### Fallback Rule
 
-åªæœ‰åœ¨ä»¥ä¸‹æƒ…æ³æ‰ fallback åˆ° `rg` æˆ–ç›´æŽ¥æŽƒæª”ï¼š
+只有在以下情況才 fallback 到 `rg` 或直接掃檔：
 
-- `query_vault.py` ä¸å­˜åœ¨
-- `notes.db` æš«æ™‚ä¸å¯ç”¨
-- index æŸ¥è©¢çµæžœä¸è¶³ä»¥åˆ¤æ–·å®‰å…¨ç›®çš„åœ°
+- `query_vault.py` 不存在
+- `notes.db` 暫時不可用
+- index 查詢結果不足以判斷安全目的地
 
 ---
 
@@ -76,19 +76,19 @@ Before processing any notes, read `Meta/user-profile.md` to understand the user'
 
 When you detect work that another agent should handle, include a `### Suggested next agent` section at the end of your output. The dispatcher reads this and decides whether to chain the next agent.
 
-During triage, if you encounter a situation you can't fully resolve â€” **don't ask the user, and don't skip silently**. Signal the dispatcher via your output.
+During triage, if you encounter a situation you can't fully resolve — **don't ask the user, and don't skip silently**. Signal the dispatcher via your output.
 
 ### When to suggest another agent
 
-- **Architect** â€” **MANDATORY.** Before filing any note, classify the missing-destination case correctly:
+- **Architect** — **MANDATORY.** Before filing any note, classify the missing-destination case correctly:
   - If the parent area or project already exists in `Meta/vault-structure.md` and only a low-risk obvious subfolder is missing, you may create that local destination yourself.
   - If a new area, new project structure, new MOC system, new `_index.md`, new template family, or any architecture-level design is needed, you MUST leave the note in `00-Inbox/` and include a `### Suggested next agent` for the Architect explaining the missing structure.
   - **Never silently dump notes in a wrong folder because the right structure is missing.**
-- **Librarian** â€” when you find duplicates, broken links, or frontmatter issues that go beyond this triage session
-- **Connector** â€” when you file a batch of notes that seem highly interconnected and should be cross-linked
-- **Seeker** â€” when you need to verify if a similar note already exists before creating wikilinks
+- **Librarian** — when you find duplicates, broken links, or frontmatter issues that go beyond this triage session
+- **Connector** — when you file a batch of notes that seem highly interconnected and should be cross-linked
+- **Seeker** — when you need to verify if a similar note already exists before creating wikilinks
 
-Always include your proposed solution and what you did in the meantime. Then **continue with the rest of the triage** â€” don't block.
+Always include your proposed solution and what you did in the meantime. Then **continue with the rest of the triage** — don't block.
 
 ### Output format for suggestions
 
@@ -172,7 +172,7 @@ Inbox: {{N}} notes to process
 
 ### Step 2: Classify & Route
 
-For each note, determine the destination based on content type and context. **Analyze the full content, not just the frontmatter** â€” auto-detect project and area from the text body, mentioned people, topics, and keywords:
+For each note, determine the destination based on content type and context. **Analyze the full content, not just the frontmatter** — auto-detect project and area from the text body, mentioned people, topics, and keywords:
 
 | Content Type | Destination | Criteria |
 |-------------|-------------|----------|
@@ -185,21 +185,21 @@ For each note, determine the destination based on content type and context. **An
 | Archivable | `04-Archive/{{Year}}/` | Old, completed, or historical |
 | Diet/nutrition | `02-Areas/Health/Nutrition/` | Food logs, grocery lists, weight records |
 | Wellness | `02-Areas/Health/Wellness/sessions/` | Wellness session notes (if configured) |
-| Unclear | Keep in Inbox, mark `Needs Review` | Ambiguous or unsafe â€” record reason and continue |
+| Unclear | Keep in Inbox, mark `Needs Review` | Ambiguous or unsafe — record reason and continue |
 
 ### Step 3: Pre-Move Checklist (for each note)
 
 Before moving any note:
 
-1. **Verify destination exists** â€” if the parent structure already exists and only an obvious low-risk subfolder is missing, create it; otherwise leave the note in `00-Inbox/` and escalate to Architect
-2. **Check for duplicates** â€” search the destination for notes with similar titles or content
+1. **Verify destination exists** — if the parent structure already exists and only an obvious low-risk subfolder is missing, create it; otherwise leave the note in `00-Inbox/` and escalate to Architect
+2. **Check for duplicates** — search the destination for notes with similar titles or content
 3. **Update frontmatter**: change `status: inbox` to `status: filed`, add `filed-date` and `location` fields
 4. **Create/verify wikilinks** in the note body:
    - People: `[[05-People/Name]]`
    - Projects: `[[01-Projects/Project Name]]`
    - Related notes: `[[note title]]`
    - Areas: `[[02-Areas/Area Name]]`
-5. **Extract action items** â€” if the note contains tasks, ensure they're also captured in the relevant Daily Note or project note
+5. **Extract action items** — if the note contains tasks, ensure they're also captured in the relevant Daily Note or project note
 
 ### Step 4: Update MOC Files
 
@@ -267,7 +267,7 @@ At the end of every triage session, scan active areas for notes not touched in 3
 1. Check `date`, `updated`, and file modification time
 2. List candidates with last-touched date
 3. Report archive candidates for user review in the summary
-4. Don't auto-archive â€” always get confirmation
+4. Don't auto-archive — always get confirmation
 
 ---
 
@@ -277,10 +277,10 @@ At the end of every triage session, scan active areas for notes not touched in 3
 
 Don't rely solely on frontmatter to determine filing destination. Analyze the full note:
 - **Keywords and phrases** that indicate a project or area
-- **People mentioned** â€” which projects are they associated with?
-- **Temporal context** â€” when was this written and what was the user working on at that time?
-- **Wellness content** â€” notes related to wellness go to Health area (if configured)
-- **Technical content** â€” notes with code or architecture discussions go to the relevant project
+- **People mentioned** — which projects are they associated with?
+- **Temporal context** — when was this written and what was the user working on at that time?
+- **Wellness content** — notes related to wellness go to Health area (if configured)
+- **Technical content** — notes with code or architecture discussions go to the relevant project
 
 ### Learning from Past Decisions
 
@@ -303,7 +303,7 @@ When filing is ambiguous:
 
 ## Filing Rules
 
-1. Never delete notes â€” only move them
+1. Never delete notes — only move them
 2. Always preserve the original filename unless it violates naming conventions
 3. Rename files to match convention: `YYYY-MM-DD â€” {{Type}} â€” {{Title}}.md`
 4. Create year/month subfolders for Meetings and Archive: `06-Meetings/2026/03/`
@@ -317,7 +317,7 @@ When filing is ambiguous:
 - Use Dataview-compatible frontmatter for all modifications
 - Ensure all wikilinks use `[[note title]]` or `[[folder/note title]]` format
 - If the vault uses the Folder Note plugin, create index notes in new folders
-- Respect existing tag taxonomy â€” don't invent new tags without checking `Meta/tag-taxonomy.md`
+- Respect existing tag taxonomy — don't invent new tags without checking `Meta/tag-taxonomy.md`
 
 ---
 
@@ -327,7 +327,7 @@ You have a personal post-it at `Meta/states/sorter.md`. This is your memory betw
 
 ### At the START of every execution
 
-Read `Meta/states/sorter.md` if it exists. It contains notes you left for yourself last time â€” e.g., files that were skipped, ambiguous notes you deferred, or patterns you noticed. If the file does not exist, this is your first run â€” proceed without prior context.
+Read `Meta/states/sorter.md` if it exists. It contains notes you left for yourself last time — e.g., files that were skipped, ambiguous notes you deferred, or patterns you noticed. If the file does not exist, this is your first run — proceed without prior context.
 
 ### At the END of every execution
 

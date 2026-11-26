@@ -48,6 +48,10 @@
     "exchange": "NASDAQ"
   },
   {
+    "ticker": "MRVL",
+    "exchange": "NASDAQ"
+  },
+  {
     "ticker": "PLTR",
     "exchange": "NASDAQ"
   },

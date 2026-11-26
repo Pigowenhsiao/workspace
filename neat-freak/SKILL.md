@@ -29,12 +29,12 @@ description: >
 
 > ⚠️ 2026-07-17 教訓：cron 錯誤配置 `skills=[hermes/neat-freak]`（錯誤前綴）導致 skill 載入失敗，出現「Skill(s) not found and skipped」警告後直接跳過。`~/.hermes/skills/` 下沒有 `hermes/` 子目錄。正確值是 `skills=[neat-freak]`。
 
-**路徑衝突已解除（2026-10-26 修復）**：過去 bare name `neat-freak` 同時匹配 `~/.hermes/skills/neat-freak/`（canonical）與 `~/.hermes/skills/productivity/neat-freak/`（過期副本），`skill_view(name='neat-freak')` 直接回 `Ambiguous skill name`，導致 cron 每次都報「Skill(s) not found and skipped」。**過期副本已移除**（內容與 canonical byte-identical，備份於 `/home/x/.hermes/cache/scratch/removed_prod_neatfreek_20261026_2350`），bare name 現在正確解析到 canonical。
+**路徑衝突已解除（2026-10-26 修復）**：過去 bare name `neat-freak` 同時匹配 `~/.hermes/skills/neat-freak/`（canonical）與 `~/.hermes/skills/productivity/neat-freak/`（過期副本），`skill_view(name='neat-freak')` 直接回 `Ambiguous skill name`，導致 cron 每次都報「Skill(s) not found and skipped」。**過期副本已移除**（內容與 canonical byte-identical，備份於 `~/.hermes/cache/scratch/removed_prod_neatfreek_20261026_2350`），bare name 現在正確解析到 canonical。
 
 驗證方式：
 ```bash
 python3 -c "
-import sys; sys.path.insert(0,'/home/x/.local/share/uv/tools/hermes-agent/lib/python3.12/site-packages')
+import sys,os; sys.path.insert(0, os.path.expanduser('~/.hermes/hermes-agent'))
 from tools.skills_tool import skill_view
 print(skill_view(name='neat-freak')[:120])
 "
@@ -823,7 +823,7 @@ ls ~/Documents/Agent/skills/neat-freak/references/ 2>/dev/null
       /usr/bin/python3 -c "
       import os, yaml
       SKIP={'references','examples','scripts','agents','assets','templates','.archive','.git','__pycache__'}
-      for root in ('/home/x/.hermes/skills','/home/x/Documents/Agent/skills'):
+      for root in (os.path.expanduser('~/.hermes/skills'), os.path.expanduser('~/Documents/Agent/skills')):
           bad=0; tot=0
           for dp,dirs,files in os.walk(root):
               dirs[:]=[d for d in dirs if d not in SKIP]
@@ -837,7 +837,7 @@ ls ~/Documents/Agent/skills/neat-freak/references/ 2>/dev/null
       ```
       最終裁決用 Hermes 自己的 parser（**必須**）：
       ```python
-      import sys; sys.path.insert(0,'/home/x/.local/share/uv/tools/hermes-agent/lib/python3.12/site-packages')
+      import sys,os; sys.path.insert(0, os.path.expanduser('~/.hermes/hermes-agent'))
       from agent.skill_utils import parse_frontmatter
       from agent.skill_commands import scan_skill_commands
       ```
@@ -1402,7 +1402,7 @@ ahead commit）後的**實際**結果是：
 
 ## Pattern JJJ（2026-10-24 第十二 run 初發現）：backup script 的自我參照競態——`cp -r` 複製正在被寫入的目錄
 
-**觀察**：Hermes Backup cron 某日輸出出現 `[WARN] 複製失敗: /home/x/.hermes/cron`，
+**觀察**：Hermes Backup cron 某日輸出出現 `[WARN] 複製失敗: ~/.hermes/cron`，
 但同一行又印「備份成功」——矛盾訊號。
 
 **根因**：backup script 把 `~/.hermes/cron` 整包納入備份，但 **cron job 自己的執行紀錄
@@ -1683,7 +1683,7 @@ loader 記 `Skipping invalid skill` → 該 skill 從未進入 command catalog�
 
 **驗證（通用 YAML 解析不足夠）**：
 ```python
-import sys; sys.path.insert(0, '/home/x/.local/share/uv/tools/hermes-agent/lib/python3.12/site-packages')
+import sys,os; sys.path.insert(0, os.path.expanduser('~/.hermes/hermes-agent'))
 from agent.skill_utils import parse_frontmatter
 from agent.skill_commands import scan_skill_commands
 ```
@@ -2607,10 +2607,11 @@ if [ "$CHANGE_COUNT" -gt 0 ]; then ... fi
 **量測方法（必須用 loader 自己的 venv，系統 python3 會在 `hermes_yaml` import 就炸）**：
 
 ```bash
-cd ~/.hermes/hermes-agent && ./.venv/bin/python -c "
-import sys,json; sys.path.insert(0,'/home/pigo/.hermes/hermes-agent')
+HERMES_PY=$(ls -d ~/.hermes/hermes-agent/.venv/bin/python 2>/dev/null || ls -d ~/.local/share/uv/tools/hermes-agent/bin/python 2>/dev/null)
+"$HERMES_PY" -c "
+import sys,json,os; sys.path.insert(0, os.path.expanduser('~/.hermes/hermes-agent'))
 from tools.skills_tool import skill_view
-d=json.load(open('/home/pigo/.hermes/cron/jobs.json'))
+d=json.load(open(os.path.expanduser('~/.hermes/cron/jobs.json')))
 jobs = d if isinstance(d,list) else d.get('jobs',d)
 if isinstance(jobs,dict): jobs=list(jobs.values())
 names=set()
@@ -2653,6 +2654,24 @@ triage run 只 remap 它自己處理的批次，舊批次 index 行若連結檔�
 3. 幽靈檔案保留 metadata 列改純文字標記（不刪行，保追溯）；scratch 連結轉純文字。
 4. 修完重跑斷鏈掃描歸零才算結案（負向測試原則）。
 
+## Pattern HHHH-1119（2026-11-19 初發現）：跨端 triage 會把新檔寫進已判決退役的 legacy 目錄，且 wikilink 混用 relative md-link 語法
+
+**症狀**：本機 neat-freak（11-18 中午）結案後，mac 端 11-18 00:32 UTC 又跑了一次 triage（commit 5ec94c8e9），帶入三缺陷：
+1. `00-Inbox/index.md` 新段落用 `[[../08-Learning/...]]` 91 條——wikilink 內嵌 relative md-link 的 `../` 前綴。Obsidian wikilink 是 vault-absolute，`[[../` 一律解析失敗。但斷鏈掃描若帶 basename fallback，全部「解析成功」（檔名可匹配）→ 91 條死鏈在 Obsidian 內全紅、腳本掃描全綠。
+2. 29 篇新 x-note 直接寫進 `04_AI-Engineering-Tools/x-note/`（根目錄 legacy 區）。11-12 已裁決此目錄「只留存量、不新增」，canonical 是 `08-Learning/04_AI-Engineering-Tools/x-note/`——**mac 端 ingest 沒有讀 vault 的 taxonomy 裁決**，每跑一次 triage 就污染一次。
+3. 同段落重現 `[[Daily/Briefing/...]]` 舊路徑行，與 `[[07-Daily/Briefing/...]]` 雙行並存（11-12 已遷過一次）。
+
+**升級觀察（同日 mac 端 00968cb33）**：mac 端 mail-triage 在 05:50 UTC 又把 5ec94c8e9 filed 的 83 檔**撤回落 00-Inbox**（R rename + location 改回 00-Inbox），撤落後 index 連結未同步 → 84 條新斷鏈。**跨端兩個 job 互相撤銷對方的落位**：mac-triage（撤回落位）vs 本機 neat-freak（補落位），ping-pong。任何一端單向修 vault 都會被另一端撤銷，必須 Pigo 裁決統一 ingest 管線。
+
+**根因**：多端（mac/本機）各自 triage，路由規則只存在於本機 skill/報告文字裡，ingest 腳本沒有硬編碼 canonical 目標；加上 wikilink 產生器把 md-link 的 relative 習慣滲進 `[[...]]`。
+
+**判定與修復規則**：
+1. **link 解析必須做嚴格模式**（vault-root-absolute + vault-root 相對两种都試，且不 fallback 到 basename）：`[[../x]]`、`[[Daily/...]]`（vs canonical `07-Daily/`）這類「檔名對、路徑錯」的鏈只有嚴格模式抓得到。掃描器帶 basename fallback 的綠燈是假綠。
+2. **每輪必做「新檔落點稽核」**：`git log --since=<last neat-freak> --diff-filter=A --name-only` 逐檔檢查是否落在已退役 legacy 目錄（目前：根 `04_AI-Engineering-Tools/`、根 `Daily/`、根 `Meta/`、根 `assets/`）。命中 = 立即 `git mv` 回 canonical + 全庫改寫引用（frontmatter `location:`、inbox index、LLM-Wiki-Index、99_Output、檔內自引用；改寫用負向斷言 `(?<!08-Learning/)` 防雙重前綴）。
+3. **push 前必須 `git fetch` 檢查遠端是否有本端未知 commit**：跨端 repo 直接 push 會被拒、直接 pull --rebase 會把兩端互相撤銷的 rename 卷成衝突泥漿。先讀 remote commit 的 name-status 判斷意圖再整合。
+4. 修復後驗證三件事：雙重前綴 = 0、legacy 目錄該批次殘留 = 0、嚴格模式 unresolved = 0。
+5. **結構性警告要寫進報告上呈**：跨端 ingest 路由未統一前，此缺陷每跑必現，修一次不一勞永逸。
+
 ## 附：2026-11-13 run 新增參考
 
 - **[references/skill-index-2026-11-13b-session.md](references/skill-index-2026-11-13b-session.md)** — Pattern FFFF 新增（cron 宣告的 skill 若 ambiguous 被 skip，job 仍報 `last_status=ok`；用 `~/.hermes/hermes-agent/.venv/bin/python` + `skill_view()` 逐一量 12 個 job 的 skills，修前 2 個 False、修後 12/12 True）；修掉 `neat-freak` / `mail-triage` 的 `productivity/` 同名副本（canonical 單向覆寫，覆寫前驗證嚴格子集）與 `llm-wiki` root/research 雙樹（先搬 4 scripts + 4 references 再把 root 移進 `.archive/`）；Vault index 補建（17,465 檔）；wikilink 20,669 斷鏈與 11-11 持平（+1）非本輪引入
@@ -2685,3 +2704,412 @@ root 變新後兩份內容**再次分歧**（SKILL.md 差 12 行、reference 差
 ## 附：2026-11-16b run 新增參考
 
 - **[references/skill-index-2026-11-16b-session.md](references/skill-index-2026-11-16b-session.md)** — Pattern HHH 新增（上游 job 改寫 canonical 副本 → 同名樹重新分歧 → ambiguity 復發）；本輪將 stale `productivity/mail-triage` 整棵移入 `.archive/`（零覆寫、零刪除、備份 tarball），cron-declared skills 量測 12/12 success；canonical neat-freak 補回 upstream 11-15／11-16 兩份 session reference 與 Pattern GGGG，五份 SKILL.md md5 全等 `70e781e1e4bc800ff1749065a4eed290`
+
+## Pattern V（2026-11-16 16:00 UTC 第二 run 初發現）：同名鏡像副本是「會再次發作的定時炸彈」——必須移出掃描路徑，不能靠同步
+
+**症狀**：11-16 04:00 UTC run 修好 `productivity/mail-triage`（移入 `.archive/`）並宣告 Pattern HHH「已修復」。
+同一日 **16:00 UTC 的第二個 run** 量測時卻得到：
+
+```
+Skill name collision for 'neat-freak': 2 candidates — ~/.hermes/skills/neat-freak/SKILL.md;
+                                                  ~/.hermes/skills/productivity/neat-freak/SKILL.md
+```
+
+`~/.hermes/skills/productivity/neat-freak/` **又回來了**。比對結果：
+
+| 項目 | canonical `neat-freak/` | `productivity/neat-freak/` |
+|------|------------------------|------------------------------|
+| SKILL.md | 190,248 bytes / 2,687 行 | 181,299 bytes / 2,593 行 |
+| 檔案數 | 118 | 114（少 4 份 session reference） |
+| 獨有檔案 | — | **0**（productivity 是 canonical 的嚴格子集） |
+| mtime | 2026-11-16 04:39（現行） | 2026-11-12 16:18（**快照鏡像**） |
+| md5 | `904d436408add…` | `d2f033419598…` |
+
+**根因（與 Pattern HHH 不同，這次是「鏡像副本」而非「上游改寫」）**：
+`productivity/neat-freak` 不是有人重建，而是 **11-12 16:18 那輪 run 用 `cp` 把 canonical 當時的樣子鏡像過去**（mtime 全部落在同一個 11 秒區間，證明是整樹複製，不是逐檔編輯）。
+它從此就變成一顆**定時炸彈**：
+
+> 每當 canonical 更新（每次 neat-freak run 都會改 SKILL.md 與 references），
+> 鏡像副本就落後 → 兩份不再 byte-identical → loader 的 `provably_same_skill()` 自動解析失效
+> → 回 `Ambiguous skill name` → cron 宣告該 skill 的 job 被 skip，**但 job 仍回報 `last_status=ok`**（Pattern FFFF）。
+
+也就是說：**11-13 的「覆寫成 byte-identical」處置本身就是製造這顆炸彈的動作**，而 04:00 run 只修了 `mail-triage` 這一個實例，沒有處理機制。
+
+**關鍵量化（本輪新做）**：
+- 檔案系統層掃描（排除 `.archive`／`.git`／`.hub`／`.curator_backups`／`__pycache__` 與 support dirs）：649 個 unique name、**36 組同名**。
+- 其中 9 組 byte-identical（loader 可自動解析，暫時安全），**27 組內容不同 → loader 會回 Ambiguous**。
+- 逐一實測 loader（Hermes venv）：36 組中 **29 組實際回 `Ambiguous skill name`**。
+- 22 個 cron job 宣告的 13 個 skill（去重後）**目前全部可解析（bad=[]）** → 現階段無 cron 處於「被 skip 但報綠燈」的狀態。
+  但 27 組地雷中只要有一個被未來某個 cron job 宣告，就會立刻發作。
+
+**處置（本輪）**：
+1. 先備份 tarball：`~/.hermes/cache/scratch/productivity-neat-freak-collision-20261116_1608.tar.gz`（314,146 bytes，118 個項目）。
+2. 整棵移入 `~/.hermes/skills/.archive/productivity-neat-freak-20261116/`（`.archive` 在 `EXCLUDED_SKILL_DIRS` 內 → loader 不再掃描）→ **零覆寫、零刪除**。
+3. 驗證：`skill_view(name='neat-freak')` → `success: true`；13 個 cron-declared skill 全通；`find_all_skills()` → **668 skills / 668 unique names / COLLISIONS: 0**。
+4. 新增守門腳本 `scripts/skill-collision-check.py`（檔案系統層掃描，不依賴 loader，直接列出所有 ambiguous 群組）。
+
+**為什麼不能只靠「同步成 identical」**：
+identical 只在「兩份的 mtime 之後沒有任何一方被改」期間有效。canonical 每天至少被 neat-freak 改一次，
+所以 identical 副本的**有效期以小時計**。覆寫方案是反覆踩同一顆雷；移出掃描路徑才是根治。
+
+**預防（新增 5 條）**：
+1. **禁止把 canonical 整樹 `cp` 到同 root 的另一個分類目錄**（`productivity/`、`creative/`、`vault/`、`openclaw-imports/`…）。要留副本就放 `.archive/`。
+2. 跨分類路徑的同名副本，唯一安全位置是 `.archive/`（loader 排除）；其他位置一律視為待處理地雷。
+3. 每輪 Phase 3 必跑 `scripts/skill-collision-check.py`；ambiguous 數 > 0 就必須處理，不論該 skill 是否被 cron 宣告。
+4. 修好後要用 **Hermes venv python**（`~/.hermes/hermes-agent/.venv/bin/python`，或 uv tool 路徑 `~/.local/share/uv/tools/hermes-agent/bin/python`）重測 `skill_view()`；系統 `python3` 會在 `hermes_yaml` import 就炸，量測結果無效。
+5. 判斷「兩份哪個是 stale」要看**mtime 群聚**（整樹同秒 = 鏡像複製；個別檔案更新 = 上游改寫），兩者的處置方向不同：
+   - 鏡像（stale 樹較舊且是子集）→ **移入 `.archive/`**（本輪）
+   - 上游改寫（其中一份有獨有內容）→ 兩版並存 + 人工裁決（Pattern HHH 路徑）
+
+**與既有 Pattern 的關係**：
+- Pattern FFFF：ambiguity 被 skip 但 job 報綠燈（症狀）。
+- Pattern HHH：上游 job 改寫其中一份 → identical 前提失效（機制 A）。
+- **Pattern V（本文）**：canonical 被鏡像到同 root 另一分類 → canonical 每次更新都會重新觸發歧異（機制 B，且必然復發）。
+- `references/skill-name-collision-false-positive.md`：同名多軌結構本身不是錯，錯的是**同名 + 不同內容 + 同 tier**。
+
+## 附：2026-11-16 16:00 UTC run 新增參考
+
+- **[references/skill-index-2026-11-16c-session.md](references/skill-index-2026-11-16c-session.md)** — Pattern V 新增（同名鏡像副本 → canonical 每次更新即重新觸發 ambiguity；量測 36 組同名 / 27 組 ambiguous / 29 組實測 Ambiguous；`productivity/neat-freak` 備份後移入 `.archive/`；新增 `scripts/skill-collision-check.py` 守門腳本；13 個 cron-declared skill 全通，`find_all_skills()` 668/668/0 collisions）
+
+## Pattern VVV（2026-11-17 初發現）：curator 的 category 寫入會製造同名副本——「轉發」才是真正的復發引擎
+
+**症狀（live，2026-11-17 16:00 run 實測）**：
+Pattern V 在 2026-11-16 修復了 `productivity/neat-freak`（整棵移入 `.archive/`），2026-11-17 量測**該路徑沒有回來**——修復有效。
+但本輪量測到**另一個同名地雷是「當天早上才長出來的」**：
+`~/.hermes/skills/vault/x-note/SKILL.md`（mtime 2026-11-17 14:48）與既有的 `~/.hermes/skills/x-note/`（173 檔）同名。
+`skill_view(name='x-note')` → `Ambiguous skill name`。
+
+**根因（與 Pattern V 不同，這次是機制 C）**：
+`~/.hermes/skills/.curator_ledger.jsonl` 記錄了：
+
+```json
+{"ts": "2026-11-17T14:48:48.970950+00:00", "actor": "curator", "action": "patch",
+ "skill": "vault/x-note",
+ "before": [{"path": "~/.hermes/skills/vault/x-note/SKILL.md", "sha256": "b5b43c..."}],
+ "after":  [{"path": "~/.hermes/skills/vault/x-note/SKILL.md", "sha256": "c1a147..."}]}
+```
+
+`tools/skill_manager_tool.py::_resolve_skill_dir(name, category)` 的行為是
+`skills_root / (category or "") / name`。
+**curator 在「consolidate」時帶了 `category='vault'`，就會在 `skills/vault/x-note/` 底下寫一份**與既有 `skills/x-note/` **同名**的新樹——
+即使兩邊的 frontmatter `name:` 都是 `x-note`。loader 只比 frontmatter name → 立刻 ambiguous。
+
+**這就是真正的復發引擎**：Pattern V 是「人為 cp 整樹」，只會發生一次；
+**curator 的 consolidate 會在每次 curator run（`interval_hours: 168`，但實測 session 觸發更頻）時，
+把被 consolidate 的 skill 再寫一份到 `<category>/<name>/` 路徑 → 每次都在製造新的同名地雷。**
+只搬走 `productivity/neat-freak` 是治標；不處理 curator 的寫入路徑，同一類地雷會持續再生。
+
+**量測（2026-11-17）**：
+- 檔案系統層：649 unique names / 27 組同名 / 26 組 loader 實際回 Ambiguous。
+- 實測 `skill_view()` 確認 ambiguous：`x-note` / `vault-knowledge` / `lint` / `setup` / `transcribe` / `obsidian-cli` / `gstack` / `ui-design-system`。
+- **一個 26 組的「假綠燈」被戳破**：`find_all_skills()` 回 `668 skills / 668 unique names / COLLISIONS: 0`，
+  但那是**誤導**——`find_all_skills()` 回傳的是 `load_name`（同名副本會變成 path-qualified，如 `vault/x-note`），
+  所以**同名群組在這個統計裡永遠不顯示為 collision**。`COLLISIONS: 0` 不代表沒有 ambiguity。
+  → **不可用 `find_all_skills()` 判斷 ambiguity；必須用 `skill_view(name)` 實測，或用 `scripts/skill-collision-check.py`。**
+
+**安全壓縮（collapse）本輪實際做法**：
+把「同名群組」收斂成「一個權威版 + 其餘移入 `.archive/`」時，判定 bar 必須是**逐檔 byte-exact superset**：
+
+```python
+# O 可被歸檔，當且僅當 O 的每個檔案在 K 都存在且 md5 相同（含 SKILL.md）
+all(f in ck and ck[f] == co[f] for f in co)
+```
+
+- **只差 `SKILL.md.bak`（且該 .bak 與同樹 SKILL.md byte 相同）不算 unique content** → 不阻擋歸檔。
+  這類 `.bak` 是零資訊的陳屍副本（`deadline-summary` / `meeting-brief` / `vault-supersede-audit` / `iching` 四組皆如此）。
+- **任何一邊有 unique 檔案 → 不動，等 Pigo 裁決。**
+- **歸檔前必須驗「路徑無引用」**：`rg` 掃 `cron/jobs.json`、`.hub/index-cache/`、所有 `SKILL.md`，
+  確認沒有 `skills/<category>/<name>/` 這種 path-qualified 引用。
+  （本輪 8 組全無引用；cron 宣告的 12 個 skill 名稱中這 8 組一個都沒有。）
+
+**本輪處置（零刪除）**：8 組壓縮完成 → 每組先 `tar -czf` 備份，再 `mv` 進 `~/.hermes/skills/.archive/`：
+
+| skill | 歸檔 | 保留（權威） |
+|---|---|---|
+| deadline-summary | `productivity/deadline-summary` | `deadline-summary` |
+| json-canvas | `productivity/json-canvas` | `openclaw-imports/json-canvas` |
+| learning-assistant | `productivity/learning-assistant` | `learning-assistant` |
+| meeting-brief | `productivity/meeting-brief` | `meeting-brief` |
+| playwright-cdp-existing-chrome | `openclaw-imports/playwright-cdp-existing-chrome` | `playwright-cdp-existing-chrome` |
+| vault-supersede-audit | `productivity/vault-supersede-audit` | `vault-supersede-audit` |
+| weekly-summary | `productivity/weekly-summary` | `weekly-summary` |
+| iching | `productivity/iching` | `iching` |
+
+驗證：8 個名稱 `skill_view()` 全回 `success: true`；`identical SKILL.md groups` 由 9 → **1**（潛伏炸彈清掉 8 個）。
+
+**預防（新增）**：
+1. **`find_all_skills()` 的「COLLISIONS: 0」不可信**（同名副本會被轉成 path-qualified load_name 而隱形）。
+   判定 ambiguity 只能用 `skill_view(name)` 實測或 `scripts/skill-collision-check.py`。
+2. **每次 Phase 3 必查 curator ledger**：`~/.hermes/skills/.curator_ledger.jsonl` 裡 `action=patch` 且
+   `skill` 含 `/`（category-qualified）的紀錄，就是「curator 剛寫出同名地雷」的直接證據。
+   連帶檢查該 skill 目錄的 mtime 是否是今天。
+3. **curator 的 `category` 寫入是不可逆的歧義來源**：在 Pigo 裁決前，若 curator 又寫出 `<category>/<name>/` 同名樹，
+   走同一套「備份 → `.archive/`」流程；但**根因修法是改 curator 的寫入策略**（見 Decision Needed）。
+4. **歸檔目的地命名要帶完整相對路徑**（`<parent>-<name>-<date>`，不要只用 `<parent>-<date>`），
+   否則同一 parent 下的多個 skill 會撞名（2026-11-17 實測：5 組被 `productivity-20261117` 撞名跳過）。
+
+## 附：2026-11-17 16:00 UTC run 新增參考
+
+- **[references/skill-index-2026-11-17-session.md](references/skill-index-2026-11-17-session.md)** — Pattern VVV 新增（curator 的 category 寫入製造同名副本；`find_all_skills()` 的 COLLISIONS:0 是假綠燈；8 組同名安全壓縮；26 組待裁決）
+
+## Pattern HHHH（2026-11-18 初發現）：CRLF 為主的 repo 會讓 `git diff --check` 全庫誤報 trailing whitespace
+
+**症狀**：Hermes「Vault Git Sync」job 連續 error：118 個檔案已 stage，commit 前 `git diff --cached --check`
+在 `06-Meetings/index.md` 第 25–26 行回報 trailing whitespace → job 放棄 commit/push → staged 變更長期滯留，
+Vault 落後 `origin/main` 2 commits。
+
+**根因**：Vault 的 tracked `.md` 有 **8,214 / 18,098 個是 CRLF**（Windows 來源，Pattern SS 已記錄此現象）。
+git 預設把行尾 `\r` 視為 trailing whitespace → 每個 CRLF 檔的新增行都被報錯。
+Pattern SS 的解法（批次改寫時保留 CRLF）反而讓這個誤報必然發生。
+
+**修法（只改檢查語意，不改檔案內容）**：
+```bash
+git config core.whitespace cr-at-eol
+```
+受控驗證（temp repo，2026-11-18 實測）：預設 `git diff --cached --check` → exit 2；
+`-c core.whitespace=cr-at-eol` → exit 0；repo-local 設定後 → exit 0。
+
+**預防**：
+1. 對跨機、CRLF 為主的 repo，維護前先 `git config --get core.whitespace`；預期為 `cr-at-eol`。
+2. **不要**為了讓 check 綠燈而批次把 CRLF 轉 LF —— 整檔會在 git 眼中全變（Pattern SS）。
+3. job 放棄 commit 後留下 staged 變更：接手時先量 `git status --short` 筆數與
+   `git rev-list --left-right --count origin/main...HEAD`，**不要** reset / stash（Pattern X）。
+4. 交接文件要分開寫「已 stage 未 commit」與「已 commit 未 push」——兩者的接手動作不同。
+
+## Pattern JJJJ（2026-11-18 初發現）：OpenClaw 版本更新會使既有 cron job 的 inferenceBinding 失效
+
+**症狀**：OpenClaw 從 2026.11.2 更新到 2026.11.4 後，`31f0439f`（neat-freak）、`8d465121`（午間新聞）、
+`32b14abf`（Weekly Vault Defrag）等既有 agentTurn job 開始失敗，錯誤是
+`incompatible with recorded inference account`；同 provider 的其他 job 仍正常。
+
+**根因**：`cron_jobs.job_json.inferenceBinding.authorizationId` 是 **cron edit 時**才重抓的快照；
+版本更新改寫 auth profile 綁定後，舊快照與當下授權不一致 → job 在 admission 階段被擋。
+registry 的 `last_status` 與「實際有沒有跑」是兩件事（Pattern FFFF 同類：量測層與被量測對象脫節）。
+
+**處置**：`openclaw cron edit` 逐一重抓 binding（6 個 job 改為 `minimax/MiniMax-M3@minimax:default`）；
+被綁到冷卻中的 `openai:default` profile 的 job 需改綁健康 profile，或等 `/login openai`。
+
+**預防**：
+1. 每次 OpenClaw 版本更新後，**第一件事**是檢查所有 cron job 的 `last_status` 與 run receipt 時間軸，
+   不要只看「剛更新完當天綠燈」。
+2. 用 `cron_run_receipts` 的時間軸交叉驗證：同 provider、同時段的 job 是否一起紅？
+   只紅部分 → 綁定問題；全紅 → provider / 網路問題。
+3. neat-freak 自己的 job 若被 binding 擋掉，該輪視為「未執行」並在交接檔註明，
+   不可宣稱該輪已完成同步。
+
+## 附：2026-11-18 run 新增參考
+
+- **[references/skill-index-2026-11-18-session.md](references/skill-index-2026-11-18-session.md)** — Pattern HHHH 新增（CRLF repo 的 `git diff --check` 誤報 → repo 層級 `core.whitespace=cr-at-eol`）；Pattern JJJJ 新增（OpenClaw 版本更新使既有 cron inferenceBinding 失效 → 需 `openclaw cron edit` 重抓）；本輪 Phase 1–5 全綠、26 組 divergent skill 以 superset 測試確認 **0 組可安全壓縮**、RTK 累計 19,065 cmds / 省 167.1M tokens（92.7%）
+
+## Pattern KKKK（2026-11-18 16:00 UTC run 初發現）：mojibake 修復必須是「fence-aware + encoding-only」——ftfy 預設會改寫 CJK 全形標點
+
+**症狀（live，2026-11-18 16:00 run 實測）**：
+全庫 mojibake 掃描找到 **112 檔** ftfy badness > 0（合計 9,131 點），其中含**真實腐敗**：
+`skills/inbox-triage/SKILL.md`（badness 228）、`~/.hermes/skills/productivity/inbox-check/SKILL.md`（190）、
+`vendor/openclaw-imports/{darwin-skill,oh-story-claudecode,qiaomu-anything-to-notebooklm,ai-influence-digest}/README.md`（971 / 1386 / 2684 / 321）等。
+中文段落整段變成 `å„ªå…ˆæŸ¥ï¼š` / `ä¸æ–‡` 型雙重編碼。
+
+**第一層陷阱 — ftfy 預設 config 會誤傷合法 CJK 標點**：
+ftfy 預設 `fix_character_width=True` / `uncurl_quotes=True`，會把**合法的全形中文標點**
+（`：、，。（）`）改寫成半形 `:,`、`，`。實測 `~/.hermes/skills/neat-freak/SKILL.md`：
+`會話結束後的知識庫終極大整理——用龜毛級的標準審視專案檔案（CLAUDE.md、README.md、docs/）`
+→ `會話結束後的知識庫終極大整理——用龜毛級的標準審視專案檔案(CLAUDE.md、README.md、docs/)`。
+**修法**：一律用顯式 config：
+```python
+from ftfy import fix_text, TextFixerConfig
+CFG = TextFixerConfig(uncurl_quotes=False, fix_character_width=False,
+                       fix_latin_ligatures=False, fix_line_breaks=False,
+                       normalization=None)
+```
+
+**第二層陷阱 — 刻意寫下的 mojibake 會被「修掉」而毀掉語意**：
+三種合法存在的 mojibake：
+1. **Pattern II 的文件本身**：`neat-freak/SKILL.md` 第 296 行的 code fence 內引用的
+   `Line 94: èˆ‡ä½¿ç"¨è€æº...` 正是「腐敗範例」，修掉就毀了教材。
+2. **inline code 內的示範**：`references/skill-index-2026-11-04-session.md` 第 38 行
+   `` `fix_encoding()` 會改寫 → **真實 mojibake**（`中文` → `ä¸æ–‡` 型雙重編碼） ``
+   —— inline code 裡的 `ä¸æ–‡` 就是被示範的東西。
+3. **測試 fixture**：`tests/test_x_pipeline.py::test_pipeline_validator_rejects_mojibake`
+   刻意寫入 mojibake 來測試 validator；修掉它測試就廢了。
+   同理 `ppt-master-v2/scripts/source_to_md/web_to_md.py` 的 `mojibake_markers` 列表
+   本身就是「要偵測的字串」。
+
+**第三層陷阱 — ftfy 的 badness 對 CJK 幾乎無效**：
+ftfy 的 `badness()` 是為西方文字設計的 heuristic，`'中文'` 這種合法中文**不會**被扣分，
+但 `'ä¸æ–‡'` 這種壞掉的會被扣分 → 可以當 gate 用。
+但反過來說，**壞掉的純中文段落在 badness 裡可能只值 1 分**，
+所以門檻不能設太高（本輪用 `badness > 0` + 「修復後必須真的恢復 CJK 字數」雙條件）。
+
+**本輪處置（13 檔，全對應零刪除）**：
+1. 先備份：`~/.hermes/cache/scratch/mojibake-backup-20261118-1620/`（13 檔，312K）。
+2. 新增守門腳本 `scripts/mojibake-repair.py`（**fence-aware + encoding-only**）：
+   - markdown 以 ``` 切段，**code fence 內完全不動**；
+   - **inline code span**（`` `...` ``）以 regex 保護，完全不動；
+   - 門檻：ftfy badness 下降 **且** 修復後 CJK 字數增加（或長度明顯縮短，
+     因為 1 個壞掉的 3-byte CJK 字元會佔 3 個字元位置）。
+3. 修復 13 檔（合計 badness 2,684 + 1,386 + 971 + 882 + 592 + 387 + 321 + 228×2 + 190×2 + 6 + 2）。
+4. 驗證：frontmatter `name` / `description` 仍可解析；`verify-skill-frontmatter.sh` 對
+   `neat-freak` / `inbox-check` 皆 `[OK]`；Hermes venv `skill_view('neat-freak')` → `success: true`。
+
+**預防（新增 8 條）**：
+1. **永遠不要用 ftfy 預設 config 修 CJK 檔案**——必須顯式關掉
+   `fix_character_width` / `uncurl_quotes` / `fix_latin_ligatures` / `normalization`。
+2. **code fence 與 inline code 必須排除**，否則會把「教人怎麼修 mojibake 的教材」修掉。
+3. **修完要驗 frontmatter 沒壞**——`name:` 與 `description:` 仍可被 YAML 解析。
+4. **修完要驗 md5 一致性**：同一 skill 在 canonical / Agent / OpenClaw 三處必須 byte-identical，
+   否則「同步」只是複製髒資料。
+5. **`ftfy` 不在 Hermes venv 裡**（2026-11-18 實測：`/usr/bin/python3`、Hermes venv 3.14、預設 `python3` 全部缺）。
+   本輪以 `python3 -m pip install --break-system-packages ftfy` 裝到 `/usr/bin/python3`（3.14）→ 6.3.1。
+   **Pattern II 的長期解已解除**。
+6. **量測要看「CJK 字數恢復」而非只看 badness 分數**：本輪 `darwin-skill/README.md`
+   CJK 0 → 806、`qiaomu-anything-to-notebooklm/README.md` CJK 0 → 1,727，是最硬的證據。
+7. **Pattern II 的腐敗是「靜默」的**：`file` 仍回報 UTF-8，git diff 也不會特別標記。
+   每輪 Phase 2 都應該跑 `scripts/mojibake-repair.py`（dry-run）當守門。
+8. **不要用 `sed`/`replace` 手刻反解碼**：手寫 reverse 對不上 cp1252 與 latin-1 的混合映射
+   （本輪實測手寫版只能修 44/351 行，ftfy 修 100%）。**用 ftfy，不要自製解密器。**
+
+## 附：2026-11-18 16:00 UTC run 新增參考
+
+- **[references/skill-index-2026-11-18b-session.md](references/skill-index-2026-11-18b-session.md)** — Pattern KKKK 新增（mojibake 修復必須 fence-aware + encoding-only；ftfy 預設 config 會改寫合法 CJK 全形標點；新增 `scripts/mojibake-repair.py` 守門腳本；本輪修復 13 檔真實腐敗，ftfy 已安裝於 `/usr/bin/python3`）
+
+## Pattern LLLL（2026-11-19 初發現）：跨主機共用同一 Git repo + SKILL.md 內寫死絕對路徑 → 雙向 divergence ping-pong
+
+**症狀**：同一個 `Agent` repo 被**兩台主機**各自跑 neat-freak cron：
+- 本機（`/home/pigo`）：canonical skill 在 `~/.hermes/skills/`，venv 在 `~/.hermes/hermes-agent/.venv/`
+- 容器／另一台（`/home/x`）：canonical 在 `~/.hermes/skills/`，但 Hermes 是 **uv tool 安裝**，venv 在
+  `~/.local/share/uv/tools/hermes-agent/`
+
+兩邊跑同一個 skill、推同一個 repo。`SKILL.md` 是**同一個檔案**，但內容裡的**量測命令寫死了各自的絕對路徑**。
+結果：每輪 cron 各改一次同一段 → 每次 fetch 都看到對方 commit → **branch 持續 divergence（ahead N / behind M）**，
+且每次 merge 都會在「量測命令那一段」反覆衝突（誰的路徑覆蓋誰的）。
+
+**為什麼這是腐敗而不是單純的 conflict**：兩邊的改動**都是對的**（各自主機上量測命令真的能跑），
+但把它們 merge 進同一份共用文件時，**任一方都會破壞另一方主機的量測命令**。
+這是 Pattern U（ahead-only 慣性停滯）的極端形態：**衝突不是「誰對誰錯」，是「兩邊各自對但互斥」**。
+
+**根因**：
+1. `SKILL.md` 是**跨主機共用**的，但裡面的命令含**主機特定絕對路徑** → 每次同步都是潛在衝突點。
+2. cron 兩邊都跑、兩邊都 commit → divergence 是**結構性必然**，不是意外。
+
+**修法（Pattern LLLL 的判定與處置）**：
+1. **量測命令必須寫成主機無關（host-agnostic）**——用 `~` + `os.path.expanduser()`，
+   絕對不要寫死 `/home/<user>/...`：
+   ```bash
+   HERMES_PY=$(ls -d ~/.hermes/hermes-agent/.venv/bin/python 2>/dev/null || ls -d ~/.local/share/uv/tools/hermes-agent/bin/python 2>/dev/null)
+   "$HERMES_PY" -c "
+   import sys,json,os; sys.path.insert(0, os.path.expanduser('~/.hermes/hermes-agent'))
+   from tools.skills_tool import skill_view
+   d=json.load(open(os.path.expanduser('~/.hermes/cron/jobs.json')))
+   ...
+   "
+   ```
+   兩種安裝形態（venv / uv tool）都要能跑 → 用 `ls -d A 2>/dev/null || ls -d B` 探測。
+2. **文件裡不該出現主機特定絕對路徑**；歷史敘述段落（如「當時 `~/.hermes/cron` 複製失敗」）
+   可保留為歷史，但要寫成 `~` 形式，不留 `/home/<user>/`。
+3. **Divergence 處置**：`git merge-tree --write-tree HEAD origin/main` **先做非破壞性試算**
+   → exit 0 = 無衝突，再進實機 merge。
+4. **內容層用 3-way content merge，不要靠 git 的 whole-file 選擇**：
+   `git merge-file --ours -p <ours> <base> <theirs>` 產出**聯集**（ours + theirs 各自的獨有段落都在）。
+   本輪實測：ours 2,954 行 / theirs 2,776 行 → merge-file 產 2,972 行（無 conflict marker），
+   **兩邊的 Pattern 段落都保留**（KKKK 來自 ours、HHHH-1119 來自 theirs）。
+5. **⚠️ `git merge-file` 會吃掉檔尾區塊**：本輪 theirs 尾端的
+   「附：2026-11-19 run 新增參考」在 merge-file 結果裡**整段消失**（diff 才看得出來）。
+   → **merge 後必須逐段比對兩側的獨有內容**（本輪用 pattern 標記 + `## 附：` 清單交叉比對），
+     缺的段落要手動補回。**不可只看「無 conflict marker」就當作內容完整。**
+6. **路徑寫死造成的內容分歧，merge 完要統一改回主機無關形式**（步驟 1），
+   否則下一輪兩台主機又會各自改回去 → ping-pong 復發。
+
+**本輪實測（2026-11-19 16:00 UTC，本機 `/home/pigo`）**：
+- `origin/main...HEAD` = **ahead 1 / behind 4**；ahead 的 `41f89fd83b` 與 remote 的 `4ef6869679`
+  **patch-id 完全相同**（`60aa36dacaa529fa63eba07f7e4115710225ad16`）→ 同一個 x-agent commit 被推了兩次。
+- `git merge-tree --write-tree HEAD origin/main` → exit 0，**無衝突**。
+- `git merge-file` 產聯集（2,972 行 / 0 conflict marker）→ 補回被吃掉的 11-19 段落 → 2,979 行。
+- 路徑正規化：`~/.local/share/uv/...` → `~/.hermes/hermes-agent` + `expanduser`；
+  `~/.hermes/...` → `os.path.expanduser('~/.hermes/...')`；Pattern V 規則 4 同時列出兩種 venv 路徑。
+- **改完後實測量測命令可逐字執行** → `UNRESOLVABLE = []`（12 個 cron-declared skill 全通）。
+- 五份 SKILL.md 同步後 md5 一致；frontmatter 驗證 `[OK]`；`skill_view('neat-freak')` → `success: true`。
+
+## 附：2026-11-19 16:00 UTC run 新增參考
+
+- **[references/skill-index-2026-11-19c-session.md](references/skill-index-2026-11-19c-session.md)** — Pattern LLLL 新增（跨主機共用同一 Git repo + `SKILL.md` 內寫死主機特定絕對路徑 → 每輪 cron 各改一次 → **divergence ping-pong**；兩邊的改動「各自在對方主機上都是對的但互斥」，衝突不是誰對誰錯）；`git merge-tree --write-tree` 非破壞性試算 → 內容層用 `git merge-file --ours -p ours base theirs` 產聯集（ours 2,954 / theirs 2,776 → 2,972 行、0 conflict marker，兩側 Pattern 段落皆保留）；**⚠️ merge-file 會吃掉檔尾區塊**（theirs 的「附：2026-11-19」整段消失，只有 diff 看得出來 → merge 後必須逐段比對兩側獨有內容）；量測命令改主機無關（`~` + `os.path.expanduser()`、venv 路徑 `ls -d A 2>/dev/null || ls -d B` 探測），改後逐字實測 `UNRESOLVABLE = []`；Agent repo divergence 0 behind / 3 ahead 已解
+
+## 附：2026-11-19 run 新增參考
+
+- **[references/skill-index-2026-11-19-session.md](references/skill-index-2026-11-19-session.md)** — Pattern HHHH-1119 新增（跨端 triage 把新檔寫進已退役 legacy 目錄 + `[[../]]` relative 前綴滲進 wikilink；basename-fallback 掃描對 91 條死鏈全綠＝假綠，必須跑嚴格模式）；mac 端 triage 與 mail-triage 互相撤銷落位造成 ping-pong（5ec94c8e9 file 出去 → 00968cb33 撤回 Inbox）；修復 91 條 `[[../` 去前綴 + 刪 3 條 legacy Daily 重複行；上呈 Pigo：mac ingest 路由未讀 vault taxonomy（每跑必現）、424 legacy 分岔對、7,176 tags / 500+ 大小寫衝突（10-10 Tag-Check 定調未執行）、Vault-Tag/Type-Index 為過時快照
+
+- **[references/skill-index-2026-11-19b-session.md](references/skill-index-2026-11-19b-session.md)** — 18:00 CST 第二十四 run：五 Phase 全綠；SKILL.md 記載的 `.venv/bin/python` 在本機不存在（uv tool 安裝，真實路徑 `~/.local/share/uv/tools/hermes-agent/bin/python`，照文件跑量測會假崩潰）；三副本已修正並實測 UNRESOLVABLE=[]；Vault dangling tree ed43b76c 按 Pattern EEE 清除；82 AMBIG 同名群為地雷清單尚未處理（現行 cron 全部可解析）。
+
+
+
+## Pattern MMMM（2026-11-20 16:00 UTC run 初發現）：跨主機共用 repo 的「記憶事實清理」必須逐主機實測 — 工具存在性是主機特定事實
+
+**症狀（live，2026-11-20 實測）**：
+另一台主機（`/home/x`）在 2026-11-20 的 neat-freak run 中執行了「記憶巡檢清理」，
+把 `~/.hermes/memory/P1-90days.md` 的 **Email（himalaya + 設定檔 + App Password）**、
+**xurl**、**mail-triage cron** 三段判定為「binary 不存在 / cron 已移除」並**刪除**；
+`P2-30days.md` 的 2026-04 舊事整段也被清空並標記「已清理」。
+這些 commit（`9d5befc7db`）推到了跨主機共用的 `Agent` repo。
+
+**在本機實測後 → 遠端的判定是「錯誤事實」**：
+- `~/.local/bin/himalaya`（28.8 MB，mtime 2026-04-24）**存在**
+- `~/.config/himalaya/config.toml`（816 B，mtime 2026-06-27）**存在**
+- `~/gmail_app_password.txt`（20 B）**存在**
+- `~/.local/bin/xurl`（13.1 MB）**存在**
+- `~/.hermes/skills/mail-triage/` **存在**
+- cron job `6ca3edf45d2b`（每日 02:00 Gmail Ingest，`skills=['mail-triage','llm-wiki']`）**存在且 `last_status=ok`**
+
+若直接採納遠端版本，本機的記憶會**變成錯的**（會讓未來的 agent 以為 mail-triage 鏈已廢棄而不再維護）。
+
+**根因**：Pattern LLLL 的「主機特定絕對路徑」只是**表象**；
+真正的根因是**共用 repo 承載了主機特定事實**——
+「某工具在這台機器上是否存在」是**該主機的量測結果**，不是 repo 層的公共事實。
+路徑寫死只是讓它「每次 merge 都衝突」（看得見的症狀）；
+事實清理則讓它「merge 成功但內容錯了」（看不見的症狀）——**後者更危險**。
+
+**處置（本輪實測，零刪除）**：
+1. `git merge --no-commit --no-ff origin/main` → 只有 2 個 SKILL.md 內容衝突，其餘自動合併。
+2. **記憶軌**：`memory/P1-90days.md` / `memory/P2-30days.md` **不採納遠端刪除**，
+   改以本機 canonical（`~/.hermes/memory/`）覆寫 → 保留事實 + 追加「跨主機分歧守門」註記。
+   （`git checkout origin/main -- memory/...` 後再 `cp` 回 canonical，兩步驟都記錄在 Source Chain。）
+3. **在 P1 檔頭加守門註記**，寫明本機實測值與「刪除前必須在該主機實測」的規則。
+4. SKILL.md 兩份衝突 → 內容層聯集（ours + theirs 的 11-20 appendix），**Pattern 段落零流失**（VVV/HHHH/JJJJ/KKKK/LLLL 全在）。
+
+**預防（新增 5 條）**：
+1. **「工具不存在」是主機特定事實**，不可跨主機套用。刪除記憶條目前必須在**本主機** `ls` / 讀 `cron/jobs.json` 實測。
+2. **共用 repo 的記憶檔應記「規則」而非「該主機的現況快照」**；若一定要記快照，必須連主機識別碼一起寫（例：`/home/pigo` 實測：…）。
+3. **merge 後必須逐項驗證遠端「刪除類」變更的合法性**——`git diff HEAD origin/main` 裡出現
+   **整段刪除**時，先問「這些事實在**本機**還成立嗎」。
+4. **內容層聯集要用「段落存在性」驗證，不只看 conflict marker**（承 Pattern LLLL 步驟 5）：
+   本輪以 Pattern 標記集合比對確認 VVV/HHHH/JJJJ/KKKK/LLLL 全部保留。
+5. **SKILL.md 內的路徑與記憶內的事實，兩者都要主機無關化**：
+   路徑 → `~` + `expanduser`；事實 → 只寫規則與相對描述。
+
+## 附：2026-11-20 16:00 UTC run 新增參考
+
+- **[references/skill-index-2026-11-20b-session.md](references/skill-index-2026-11-20b-session.md)** — Pattern MMMM 新增（跨主機共用 repo 承載「工具是否存在」等**主機特定事實** → 遠端清理在本機是**錯誤事實**；himalaya / xurl / mail-triage cron 在 `/home/pigo` 實測**全部存在** → 遠端 `9d5befc7db` 的刪除不予採納，記憶軌改以本機 canonical 覆寫 + 加「跨主機分歧守門」註記；內容層聯集保留 VVV/HHHH/JJJJ/KKKK/LLLL 全 Pattern 段落，11-20 appendix 補回；inbox-check routing 改 content-first 並同步 canonical / Agent repo / README / archived reference 四處）
+
+## 附：2026-11-21 run 新增參考
+
+- **[references/skill-index-2026-11-21-session.md](references/skill-index-2026-11-21-session.md)** — 五 Phase 全綠；Vault dangling tree `cc86af2c` 按 Pattern EEE 清除（fsck 全無輸出）；Pattern DDDD 反向形態**常態化處置**：遠端主機（/home/pigo）run 把 SKILL.md 改寫成 host-agnostic 版領先 canonical，canonical 獨有 10 行全是 Pattern LLLL 明文淘汰的 `/home/x/` 硬編碼路徑 → superset 測試雙向 False 時仍可按「獨有行性質」判定單向 workspace→canonical；同步後三副本 md5 全等；RRR 補測 0 mismatches；collision 83 組 AMBIG（地雷清單 +1，cron-declared 全可解析）
+
+## 附：2026-11-20 第二十五 run 新增參考
+
+- **[references/skill-index-2026-11-20-session.md](references/skill-index-2026-11-20-session.md)** — HHHH-1119 第三实證：本機 12:00 triage（X-Notes 落位）與 mac 端 content-first 落位把同一批 200 擬搬到不同目的地→ 434 筆 rename/rename 衝突。**本次本機才是逝菽方**：`12-Meta/vault-structure.md` 2026-10-31 已裁決 X-Notes 退彈，taxonomy 權威源是 vault 內 vault-structure.md 而不是 skill routing table。處置：`merge -s ours` + checkout remote tree + 重 append 本地 session 記錄（`-X theirs` 對 rename/rename 無效）；零內容遺失以 diff-filter=A=0 + 抽查訂閱 location 欄位证明。根因修復：inbox-check SKILL.md routing table 已改 content-first（兩棵樹，Hermes loader 驗證通過）；遠端樹仍有 470 擬 X-Notes 存量待 Pigo 裁決。
+
+## 附：2026-11-24 run 新增參考
+
+- **[references/skill-index-2026-11-24b-session.md](references/skill-index-2026-11-24b-session.md)** — 18:00 CST run（/home/x）：五 Phase 全綠，2 修復（Skill_Index Category Map 38→37 三口徑歸 760；孤兒 `SKILL.md.bak-20261110` git rm）。**Pattern MMMM 實戰糾正**：cron 指令「以 ~/.hermes/memory/ 為準同步 P1」對**跨主機共用檔不適用**——repo 副本是兩邊並陳的超集（含 /home/pigo 段落），直接覆寫會砍掉另一台主機事實 → `git checkout` 還原，改目標性刷新本機實測註記。**⚠️ 踩坑再現**：Python `subprocess.run(['diff','-rq',...])` 未帶 `env=dict(os.environ,LC_ALL='C')` → 中文 locale 輸出「Files…不同」使 `startswith('Files ')` 匹配 0＝假綠燈（同 shell 的 `LC_ALL=C diff` 得 35）→ 解析 diff/git 輸出的 **Python subprocess 也必須 LC_ALL=C**，不限 shell 層。collision 92 組 / 82 AMBIG（持平）；35 檔真分歧 0 可同步；Vault ff-only 拉齊 15 commits、fsck 無 dangling；backup 4 個 .env 全覆蓋。
+
+- **[references/skill-index-2026-11-24-session.md](references/skill-index-2026-11-24-session.md)** — `mojibake-repair.py` 在 /home/x 兩棵樹**全部缺席**（11-18 建立於另一台主機；SKILL.md 引用 3 次但腳本不存在＝Pattern DDDD 反向）→ 依 Pattern KKKK 規格重建，含兩個自抓 bug：(1) `from ftfy import badness` 抓到的是**子模組物件**不是函式（`ftfy.badness` 是 submodule）→ TypeError，必須 `from ftfy.badness import badness`；(2) 初版把 badness>0 但零可修檔全報為 hit（67/11,776 假陽性，全是中英混排標點，Pattern OOO 附錄）→ `process_file()` 改為「只有真的修到才算 hit」，live scan 歸零 exit 0。真實腐敗 2 檔已修（`å’Œ`→`和`、`â€"`→`—`）。負向測試通過（注入 mojibake → 偵測＋fence 內不動＋exit 1）。⚠️ **新坑**：中文 locale 下 `diff -rq | grep "differ"` 回 0（diff 輸出「不同」）＝假綠燈，**解析 diff/git 輸出必須 `LC_ALL=C`**。Agent repo dangling tree `72523f104` 按 Pattern EEE 清除（fsck 全無輸出）；canonical P1 補 Pattern MMMM 守門註記＋11-24 本機覆核；35 檔真分歧 superset 測試 0 可同步（Pattern TTT 常態）；curator 11-21 以來 53 次 category-qualified patch 但未造新同名組（collision 83 持平）。
+
+## 附：2026-11-25 00:00 CST run 新增參考
+
+- **[references/skill-index-2026-11-25-session.md](references/skill-index-2026-11-25-session.md)** — 00-Inbox 清空 62 檔 content-first 落位（git mv 零刪除、frontmatter 62/60+2 location 驗證 0 mismatch、搬遷後殘留引用 grep=0、index 死鏈 0）；遠端注入 2 檔 merge 後立即落位；**新結構債上呈：root `04_AI-Engineering-Tools/` 425 檔殭屍鏡像與 08-Learning 正典 424/424 內容分岔（193 root 較長 / 102 08 較長 / 129 僅前綴差），且 LLM-Wiki-Index ~1,900 wikilink + 410 inbox md-links 指向 root → 不可直接刪，需 dead-link 專項三步式（內容合併→連結重導→git rm）**；mojibake 19,010 檔 0 hits；collision 92/82 持平
+
+## 附：2026-11-26 18:00 CST run 新增參考
+
+- **[references/skill-index-2026-11-26-session.md](references/skill-index-2026-11-26-session.md)** — upstream merge `905d5dab` 在 Skill_Index.md 掛出 `## 補充：Matt Pocock skills` 區段，**11 個 row 與 Root-level 完全重複**（checker [1][2] 首次即捕獲 -13 drift）→ 刪重複 row、獨有 `matt-retro`/`pr` 折入 Root-level（153→155）、Summary 760→762、可能需要 193→195，762 rows/762 unique paths；RRR 補測 1 件（implement-spec 手寫摘要）以 frontmatter 覆寫歸零；Pattern MMMM 守門：P1 repo 副本為兩邊並陳超集，**不以 canonical 覆寫**，改目標性刷新 /home/x 守門註記（himalaya/xurl/gmail_app_password 本機 11-26 複測仍不存在）；Vault dangling tree b1966395 按 Pattern EEE 清除、ff-only 拉齊 0/0；mojibake 11,788 檔 0 hits；collision 92/82 持平。
+
+## 附：2026-11-26 16:00 UTC run 新增參考
+
+- **[references/skill-index-2026-11-26b-session.md](references/skill-index-2026-11-26b-session.md)** — 本機（/home/pigo）同日 run。**新 Pattern OOO-2**：`mojibake-repair.py` 預設 roots 只涵蓋 `~/.hermes/skills` 與 `~/Documents/Agent/skills`，**漏掉 loader 實際服務的 `~/.hermes/hermes-agent/skills/` 與 `~/.hermes/profiles/*/skills/`** → 過去每輪「0 hits」是假綠燈，4 個 runtime 副本實際帶 double-encoded 中文（badness 190）。**新 Pattern OOO-3**：ftfy 的 latin-1 round-trip 假陽性會把合法 `Å³` 修成 `ų`（靜默資料毀損）→ 放寬門檻必須同時加 marker 守門（`â€`/`Ã`/`ðŸ`/`Â°` 等），10 條用例全過，67 → 53 hits 全為真 mojibake，53 檔行數零變化、複掃 0 hits（15,118 檔）。Agent repo 落後上游 8 commit → 衝突預檢（12 modified 零重疊 / 6 untracked 重疊且內容不同）→ 備份 + `mv` 側移 + `git pull --ff-only`（0/0）+ `localhost-` 前綴還原本機版本（兩端產物並存，零刪除）；Skill_Index 762/762 全綠；SKILL.md 五棵樹 md5 全等 `c7de1d0a5b4df225880207dccfd6c087`；120 refs 三棵樹 byte-identical；碰撞 26 持平；cron output 移除 20 檔/726.8 KB；**備份覆蓋率仍缺記憶三軌/skills/plugins/kanban.db/profile .env（Pattern NNNN 未修）**。

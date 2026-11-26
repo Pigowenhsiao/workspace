@@ -22,7 +22,7 @@ from pathlib import Path
 
 MARKER = "## 當前市場線索"
 US_MARKERS = ("NASDAQ", "NYSE", "HKG")
-PRIORITY = ["LITE", "2330", "NVDA", "TSM", "AMD", "ORCL", "2454", "PLTR"]
+PRIORITY = ["LITE", "MRVL", "2330", "NVDA", "TSM", "AMD", "ORCL", "2454", "PLTR"]
 
 
 def _pct(entry):
@@ -62,9 +62,31 @@ def build_observations(entries, timestamp):
         extra = ""
         if chg is not None and abs(chg) >= 5:
             extra = "（單日大漲，警惕追高）" if chg > 0 else "（單日重挫，注意是否為個股事件）"
+        # Since LITE is under an all-stock acquisition by Marvell (2026-11-02),
+        # a big LITE move is MRVL beta, not a LITE-specific event. Saying
+        # 「注意是否為個股事件」 would send the reader chasing a story that does
+        # not exist.
+        if ok.get("MRVL"):
+            extra = "（受 MRVL 併購連動影響，非 LITE 個股事件）" if chg is not None and abs(chg) >= 5 else extra
         observations.append(
             f"- **[{timestamp}]** **LITE {_fmt(lite)}** {direction}"
             + (f" {chg:+.2f}%" if chg is not None else "") + "（自家公司，重點追蹤）" + extra
+        )
+
+    # 1b) LITE is being acquired by Marvell (all-stock, 4.5 MRVL per LITE, $115B,
+    # expected close 1H2028). LITE therefore trades as a derivative of MRVL, and
+    # the merger spread (4.5 x MRVL - LITE) is the real story — not LITE's own
+    # fundamentals. Report the implied deal value and the spread so a big LITE
+    # move can be attributed instead of looking like a standalone crash.
+    mrvl = ok.get("MRVL")
+    if lite and mrvl:
+        implied = 4.5 * mrvl["price"]
+        spread = implied - lite["price"]
+        spread_pct = spread / lite["price"] * 100 if lite["price"] else 0.0
+        observations.append(
+            f"- **[{timestamp}]** **LITE / MRVL 併購價差**：MRVL {_fmt(mrvl)} × 4.5 = "
+            f"隱含對價 ${implied:,.2f}，LITE {lite['price']:,.2f}，價差 ${spread:,.2f}"
+            f"（{spread_pct:+.1f}%）（全股票交易，預計 2028 上半年交割）"
         )
 
     # 2) US AI chain, strongest first.

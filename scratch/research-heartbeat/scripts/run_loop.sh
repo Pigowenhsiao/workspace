@@ -71,7 +71,56 @@ echo ""
 # --- Step 1: FETCH ---
 echo "--- Step 1: Fetch (google-finance) ---"
 FETCH_OUT="$OUT_DIR/google-finance-$TS.md"
-"$PYTHON" "$FETCHER" "$WATCHLIST" "$FETCH_OUT"
+
+# Pre-flight probe: ask Google Finance for ONE ticker before committing to
+# the full browser run. Since 2026-11-19 GF hard-blocks this host with
+# HTTP 403 ("Google 財經目前不支援你所在的地區"), every one of the 32
+# Playwright fetches was a guaranteed failure that still cost ~4 minutes.
+# Probe first; when GF is unreachable, skip straight to the fallback sources.
+PROBE_QUOTE="$HOME/.openclaw/workspace/skills/google-finance/scripts/fetch_quote.py"
+PROBE_TICKER="$("$PYTHON" -c "import json; wl=json.load(open('$WATCHLIST')); print(wl[0]['ticker'] if wl else '')")"
+PROBE_EXCHANGE="$("$PYTHON" -c "import json; wl=json.load(open('$WATCHLIST')); print(wl[0]['exchange'] if wl else '')")"
+PROBE_OK=0
+if [ -n "$PROBE_TICKER" ] && [ -f "$PROBE_QUOTE" ]; then
+    echo "Pre-flight probe: $PROBE_TICKER:$PROBE_EXCHANGE ..."
+    PROBE_OUT=$("$PYTHON" "$PROBE_QUOTE" "$PROBE_TICKER" "$PROBE_EXCHANGE" 2>/dev/null || true)
+    if printf '%s' "$PROBE_OUT" | grep -q '"status": "ok"'; then
+        PROBE_OK=1
+    else
+        echo "⚠️  Google Finance probe failed — GF is unavailable from this host."
+    fi
+fi
+
+if [ "$PROBE_OK" -eq 1 ]; then
+    "$PYTHON" "$FETCHER" "$WATCHLIST" "$FETCH_OUT"
+else
+    # Write an explicit "unavailable" batch so downstream steps keep their
+    # input contract and the reviewer can report the real reason.
+    WATCHLIST="$WATCHLIST" FETCH_OUT="$FETCH_OUT" "$PYTHON" << 'PYEOF'
+import json, os
+from datetime import datetime, timezone
+wl = json.load(open(os.environ["WATCHLIST"], encoding="utf-8"))
+out = os.environ["FETCH_OUT"]
+rows = []
+for w in wl:
+    rows.append({
+        "ticker": w["ticker"],
+        "exchange": w["exchange"],
+        "url": f"https://www.google.com/finance/quote/{w['ticker']}:{w['exchange']}",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "price": None, "currency": None, "change_pct": None,
+        "source": None, "status": "unavailable",
+        "error": "Google Finance geo-blocked (HTTP 403: region not supported)",
+    })
+with open(out.replace(".md", ".json"), "w", encoding="utf-8") as f:
+    json.dump(rows, f, ensure_ascii=False, indent=2)
+with open(out, "w", encoding="utf-8") as f:
+    f.write("# Google Finance Quote Report\n\n")
+    f.write(f"**Total tickers**: {len(rows)}  \n")
+    f.write("**Status**: unavailable — Google Finance geo-blocked on this host (HTTP 403).\n")
+print(f"Primary fetch skipped (pre-flight probe failed); wrote {len(rows)} unavailable rows")
+PYEOF
+fi
 FETCH_JSON="${FETCH_OUT%.md}.json"
 
 if [ ! -f "$FETCH_JSON" ]; then
@@ -80,6 +129,78 @@ if [ ! -f "$FETCH_JSON" ]; then
 fi
 
 OK_COUNT=$("$PYTHON" -c "import json; d=json.load(open('$FETCH_JSON')); print(sum(1 for t in d if t.get('status')=='ok'))")
+
+# --- Step 1b: FALLBACK FETCH ---
+# Google Finance hard-blocks this host with HTTP 403 ("Google 財經目前不支援你
+# 所在的地區"), so the Playwright fetch returns status=unavailable for every
+# ticker. On 2026-11-19 that produced a 0/32 batch that the reviewer still
+# scored PASS, because the C1 coverage gate counted *rows* instead of OK rows.
+# When the primary source yields too few usable quotes, re-fetch through the
+# non-browser fallback (stock-sdk/Tencent for US, TWSE + TPEx daily close for
+# Taiwan) and use whichever batch has more OK rows.
+FALLBACK_FETCHER="$HOME/.openclaw/workspace/skills/google-finance/scripts/fetch_fallback.py"
+MIN_OK=$("$PYTHON" -c "import json; d=json.load(open('$FETCH_JSON')); print(max(1, len(d)//2))")
+if [ "$OK_COUNT" -lt "$MIN_OK" ] && [ -f "$FALLBACK_FETCHER" ]; then
+    echo ""
+    echo "⚠️  Primary fetch only $OK_COUNT OK (need >= $MIN_OK). Falling back to non-browser sources..."
+    FB_OUT="$OUT_DIR/google-finance-fb-$TS.md"
+    set +e
+    "$PYTHON" "$FALLBACK_FETCHER" "$WATCHLIST" "$FB_OUT"
+    FB_RC=$?
+    set -e
+    if [ "$FB_RC" -eq 0 ] && [ -f "${FB_OUT%.md}.json" ]; then
+        FB_OK=$("$PYTHON" -c "import json; d=json.load(open('${FB_OUT%.md}.json')); print(sum(1 for t in d if t.get('status')=='ok'))")
+        echo "Fallback fetch: $FB_OK OK"
+        if [ "$FB_OK" -gt "$OK_COUNT" ]; then
+            echo "✅ Using fallback batch ($FB_OK OK > $OK_COUNT OK)"
+            mv "${FB_OUT%.md}.json" "$FETCH_JSON"
+            mv "$FB_OUT" "$FETCH_OUT"
+            OK_COUNT=$FB_OK
+            FB_USED=1
+        else
+            echo "⚠️  Fallback not better ($FB_OK vs $OK_COUNT); keeping primary batch"
+        fi
+    else
+        echo "⚠️  Fallback fetch failed (rc=$FB_RC); keeping primary batch"
+    fi
+fi
+
+# --- Step 1c: PER-TICKER GAP FILL ---
+# Google Finance does not cover 上櫃 (TPEx) stocks at all — every TPEx ticker
+# 404s on its quote page — and any single transient GF page failure leaves that
+# ticker status=unavailable for the whole run. The batch fallback above only
+# fires when the ENTIRE batch collapses (OK_COUNT < len//2), so these
+# per-ticker gaps were never repaired and the reviewer logged a permanent
+# WARN. Gap-fill patches ONLY the rows that have no quote, using the official
+# TWSE / TPEx daily-close tables. Rows that already have a price are left
+# untouched, so a Google Finance quote always wins.
+if [ -f "$FALLBACK_FETCHER" ]; then
+    GAP_COUNT=$("$PYTHON" -c "import json; d=json.load(open('$FETCH_JSON')); print(sum(1 for t in d if not t.get('price')))")
+    if [ "$GAP_COUNT" -gt 0 ]; then
+        echo ""
+        echo "🔧 Gap-fill: $GAP_COUNT ticker(s) without a quote — patching from TWSE/TPEx..."
+        GAP_TMP="$OUT_DIR/.gapfill-$TS.json"
+        set +e
+        "$PYTHON" "$FALLBACK_FETCHER" --gap-fill "$FETCH_JSON" "$WATCHLIST" "$GAP_TMP"
+        GAP_RC=$?
+        set -e
+        if [ "$GAP_RC" -eq 0 ] && [ -f "$GAP_TMP" ]; then
+            GAP_NEW=$("$PYTHON" -c "import json; d=json.load(open('$GAP_TMP')); print(sum(1 for t in d if t.get('status')=='ok'))")
+            if [ "$GAP_NEW" -gt "$OK_COUNT" ]; then
+                mv "$GAP_TMP" "$FETCH_JSON"
+                OK_COUNT=$GAP_NEW
+                echo "✅ Gap-fill improved coverage to $GAP_NEW OK"
+            else
+                rm -f "$GAP_TMP"
+                echo "⚠️  Gap-fill did not improve coverage; keeping primary rows"
+            fi
+        else
+            rm -f "$GAP_TMP"
+            echo "⚠️  Gap-fill failed (rc=$GAP_RC); keeping primary rows"
+        fi
+    fi
+fi
+echo ""
 TOTAL=$("$PYTHON" -c "import json; d=json.load(open('$FETCH_JSON')); print(len(d))")
 echo "Fetch: $OK_COUNT / $TOTAL ok"
 echo ""
@@ -156,11 +277,19 @@ echo "Report: $REPORT_OUT ($(wc -l < "$REPORT_OUT") lines)"
 echo ""
 
 # --- Step 3.5: ALERT NOTE ---
-# Criterion 5 requires a vault alert note whenever the reviewer produced SUSPECT/ERROR
-# findings. Nothing in the pipeline used to create it, so C5 could never pass.
+# Bug fix 2026-11-20: the reviewer now writes the vault alert note itself
+# (review_report.write_alert_note), because Criterion 5 has to see the note
+# BEFORE it can evaluate the gate. Previously this step ran AFTER the review,
+# so C5 always reported "alert note exists=False" on the first run of a day
+# and blocked the write for a note that was written seconds later.
+# This step is kept only as a fallback for the case where the reviewer was
+# run standalone or crashed before writing.
 ALERT_DIR="$HOME/Documents/Pigo_Obsidian/00-Inbox"
 ALERT_TODAY=$(date +"%Y-%m-%d")
 ALERT_OUT="$ALERT_DIR/${ALERT_TODAY}_alert-research-heartbeat.md"
+if [ -f "$ALERT_OUT" ]; then
+    echo "--- Step 3.5: Alert note already written by reviewer ---"
+else
 ALERT_COUNT=$("$PYTHON" -c "
 import json
 try:
@@ -245,6 +374,7 @@ PYEOF
 else
     echo "--- Step 3.5: No SUSPECT/ERROR findings, alert note not needed ---"
 fi
+fi
 echo ""
 
 # --- Step 4: UPDATE STATE ---
@@ -277,7 +407,7 @@ import re, json, os
 # edit (2026-09-10). Criterion 3 checks for the presence of those baseline lines,
 # and Criterion 7 requires newly-seen tickers to be added — neither can ever be
 # satisfied by a script that never writes baselines.
-PRIORITY = ["LITE", "2330", "NVDA", "TSM", "AMD", "ORCL", "2454", "PLTR"]
+PRIORITY = ["LITE", "MRVL", "2330", "NVDA", "TSM", "AMD", "ORCL", "2454", "PLTR"]
 fetch_entries = []
 try:
     with open(os.environ.get("FETCH_JSON", ""), "r", encoding="utf-8") as fh:
@@ -303,7 +433,11 @@ for tk in PRIORITY:
 
 baseline_block = ""
 if baseline_lines:
-    baseline_block = "\n- **七大關注股 baseline**：\n" + "\n".join(baseline_lines) + "\n"
+    # The label said 「七大關注股」 while the list actually held 8 tickers, and
+    # MRVL made it 9 on 2026-11-23. A hardcoded count that disagrees with the
+    # list is a lie the reader cannot verify — derive it from the data.
+    label = f"關注股 baseline（{len(baseline_lines)} 檔）"
+    baseline_block = f"\n- **{label}**：\n" + "\n".join(baseline_lines) + "\n"
 
 match = re.search(r"## 上次報告摘要\n\n- \*\*時間\*\*：([^\n]+)\n\n- \*\*總計\*\*：([^\n]+)", content)
 if match:
@@ -324,7 +458,13 @@ if market_marker in content:
     next_idx = content.find("\n## ", idx + 3)
     if next_idx == -1:
         next_idx = len(content)
-    content = content[:next_idx] + market_line + "\n" + content[next_idx:]
+    # Bug fix 2026-11-20: the run log line was inserted WITHOUT a leading
+    # newline. `next_idx` points at the "\n" that starts the next heading, so
+    # `content[:next_idx]` ends with the last bullet's text and the new line
+    # got glued onto it — the log read
+    #   "...verdict=PASS(100)- **[2026-11-19 07:40 UTC]** Loop run OK..."
+    # i.e. three runs collapsed onto one line. Insert "\n" before and after.
+    content = content[:next_idx] + "\n" + market_line + "\n" + content[next_idx:]
 
 with open(state_path, "w", encoding="utf-8") as f:
     f.write(content)

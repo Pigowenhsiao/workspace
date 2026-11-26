@@ -23,7 +23,7 @@ import sys
 import os
 import re
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 # Optional K-line check (Step C). Loaded lazily to keep the default review path
 # dependency-free when --enable-kline is not requested.
@@ -42,6 +42,12 @@ TICKER_EXCHANGE = {
     "AMZN": "NASDAQ", "META": "NASDAQ", "NVDA": "NASDAQ",
     "TSLA": "NASDAQ", "NFLX": "NASDAQ", "LITE": "NASDAQ",
     "ORCL": "NYSE", "PLTR": "NASDAQ", "TSM": "NYSE",
+    # MRVL added 2026-11-23: Marvell is acquiring Lumentum (LITE) in an all-stock
+    # deal (4.5 MRVL shares per LITE share, $115B, expected to close 1H2028).
+    # LITE now trades as a derivative of MRVL, so MRVL is the single most
+    # informative quote for interpreting LITE's price. Without it the loop could
+    # report LITE's daily move without any explanation of the cause.
+    "MRVL": "NASDAQ",
 }
 
 # Price sanity ranges
@@ -53,54 +59,64 @@ PRICE_RANGES = {
 
 # Per-ticker expected price band (loose sanity check for tickers with no LOOP-STATE baseline).
 # If parsed price is outside this band, flag as SUSPECT even when general sanity passes.
-# Updated 2026-07-08 after parser regression on 2317/2303.
+#
+# Provenance (refreshed 2026-11-20): every band below is derived from the REAL
+# 1-year range (Yahoo Finance chart API, low/high over the trailing 1y) with a
+# ~15% margin on each side. The old hand-maintained bands were "typical price"
+# guesses that went stale as soon as a stock made a new 52-week high or low, and
+# the review then flagged a perfectly correct quote as SUSPECT.
+#
+# 2026-11-20 trigger: Delta (2308) closed at exactly NT$900.00 (limit-down,
+# -10.00%), which the stale NT$1000 floor flagged as SUSPECT. Verified against
+# the TWSE official daily close (close=900.00, low=900.00) — the price was
+# right, the band was wrong. Several other bands were within a hair of the same
+# failure (2454 floor 3200 vs 1y low 1130; LITE cap 1000 vs 1y high 1143;
+# ORCL cap 250 vs 1y high 250.25; 1303 floor 150 vs 1y low 50.1; GOOGL floor
+# 100 vs 1y low 272) and were refreshed at the same time.
+#
+# Rule for future refreshes: take the 1y low/high, apply ~15% margin, and keep
+# the current price inside the band. Do NOT set a band from "typical price" —
+# that is what caused the false positives.
 KNOWN_TICKER_BANDS = {
-    # TW large caps (typical ranges as of mid-2026)
-    "2330": (1500.0, 3500.0),  # TSMC ~2400
-    "2317": (100.0, 350.0),    # Hon Hai ~235 (was NT$15 false-positive)
-    "2303": (10.0, 300.0),     # UMC — surged to 37-year high ~160 in 2026
-    # 2454 MediaTek: band refreshed 2026-11-11. Yahoo (2454.TW) confirmed close
-    # 3990.0 TWD; the old 4000 floor was set back when the stock traded ~5185 and
-    # has since fallen below it, so every quote was flagged SUSPECT.
-    "2454": (3200.0, 7000.0),  # MediaTek ~3990 TWD (2026-11-11 refresh: fell below old 4000 floor)
-    "2881": (50.0, 200.0),     # Fubon ~125
-    "2882": (40.0, 150.0),     # Cathay Fin Holdings ~96
-    "2308": (1000.0, 2500.0),  # Delta ~1880
-    "2597": (80.0, 250.0),     # Auras
-    "4104": (30.0, 120.0),     # GeneReach
-    "2409": (10.0, 50.0),      # AUO
-    "8131": (30.0, 150.0),     # Sigmatech
-    "2891": (20.0, 100.0),     # CTBC Fin Holdings
-    # 1303 NPC: 1y range 41.0-349.0 (Yahoo 2026-10-23); current regime 296-349.
-    # Upper bound raised 300 -> 400 on 2026-10-23 (close 301.0 was flagged by a
-    # hairline margin against the stale 300 cap).
-    "1303": (150.0, 400.0),
-    "2886": (15.0, 80.0),      # Mega Fin Holdings
-    "1723": (40.0, 150.0),     # CTCI
-    "2301": (80.0, 350.0),     # Liteon
-    # 4533 Chwang Electric: 1y range 19.35-41.25 (Yahoo 2026-10-23, via 4533.TWO);
-    # current close 28.65 was below the stale 40 floor.
-    "4533": (15.0, 45.0),
-    "2002": (5.0, 50.0),       # China Steel
-    "2201": (10.0, 60.0),      # Yulon
-    # US large caps
-    "AAPL": (100.0, 500.0),
-    "MSFT": (200.0, 600.0),
-    "GOOGL": (100.0, 500.0),
-    "AMZN": (100.0, 400.0),
-    "META": (200.0, 800.0),
-    "NVDA": (50.0, 300.0),
-    "TSLA": (100.0, 600.0),
-    "NFLX": (50.0, 200.0),    # dropped significantly in 2026 to ~$76
-    "ORCL": (80.0, 250.0),
-    "AMD":  (100.0, 700.0),   # AMD ~624 USD (2026-09-23, replaced PLTR)
+    # --- Taiwan large caps (1y ranges 2025-11 ~ 2026-11, +~15% margin) ---
+    "2330": (1150.0, 3000.0),  # TSMC 1y 1375-2590, now ~2000
+    "2317": (150.0, 370.0),    # Hon Hai 1y 187.5-314
+    "2303": (35.0, 215.0),     # UMC 1y 44.2-185.5
+    "2454": (900.0, 6300.0),   # MediaTek 1y 1130-5480
+    "2881": (65.0, 195.0),     # Fubon 1y 83.5-164.5
+    "2882": (50.0, 140.0),     # Cathay Fin Holdings 1y 63.6-118
+    "2308": (700.0, 2950.0),   # Delta 1y 886-2585 (limit-down at 900 on 2026-11-20)
+    "2597": (120.0, 240.0),    # Auras 1y 149-205
+    "4104": (50.0, 100.0),     # GeneReach 1y 67.3-82.4
+    "2409": (8.0, 52.0),       # AUO 1y 10.8-43.55
+    "8131": (30.0, 105.0),     # Sigmatech 1y 37.85-87.1
+    "2891": (32.0, 95.0),      # CTBC Fin Holdings 1y 42.75-80.6
+    "1303": (40.0, 410.0),     # NPC 1y 50.1-350.5
+    "2886": (28.0, 68.0),      # Mega Fin Holdings 1y 37.85-56.5
+    "1723": (48.0, 110.0),     # CTCI 1y 63.8-93.9
+    "2301": (110.0, 385.0),    # Liteon 1y 139.5-328
+    "4533": (15.0, 50.0),      # Chwang Electric 1y 19.25-41.85
+    "2002": (12.0, 28.0),      # China Steel 1y 17-21.6
+    "2201": (18.0, 46.0),      # Yulon 1y 23.3-39
+    # --- US large caps ---
+    "AAPL": (195.0, 420.0),   # 1y 243.42-360.83
+    "MSFT": (280.0, 645.0),   # 1y 349.2-559.15
+    "GOOGL": (220.0, 475.0),  # 1y 272.11-408.61
+    "AMZN": (160.0, 335.0),   # 1y 196-287.2
+    "META": (420.0, 900.0),   # 1y 520.26-779.82
+    "NVDA": (105.0, 280.0),   # 1y 124.50-243.37 (1y low rewritten by the 2026-11-20 -14% crash)
+    "TSLA": (240.0, 580.0),   # 1y 297.38-498.83
+    "NFLX": (45.0, 130.0),    # 1y 58.18-111.1
+    "ORCL": (85.0, 295.0),    # 1y 109.21-250.25
+    "AMD":  (150.0, 760.0),   # 1y 188.22-658.52
     # PLTR: Palantir moved from NYSE to Nasdaq (Nov 2024). The old NYSE mapping
     # made Google Finance return "unavailable" for PLTR:NYSE, so the ticker
     # silently dropped out of the watchlist on 2026-10-24 and the loop's
     # "七大關注股" lost a member. Restored 2026-11-13 with the Nasdaq mapping.
-    "PLTR": (50.0, 400.0),    # PLTR ~$171 USD (2026-11-13, restored to watchlist)
-    "TSM": (100.0, 600.0),
-    "LITE": (300.0, 1000.0),
+    "PLTR": (85.0, 250.0),    # 1y 106.37-212.94
+    "TSM": (210.0, 565.0),    # 1y 266.82-487.47
+    "LITE": (185.0, 1320.0),  # 1y 229.59-1143.0
+    "MRVL": (60.0, 380.0),    # 1y 70.69-329.88
 }
 
 # Currency hint by exchange
@@ -114,7 +130,7 @@ EXCHANGE_CURRENCY = {
 
 
 ERROR_THRESHOLD = 2  # criteria 8: ERROR count > 2 → FAIL
-REQUIRED_BASELINE_TICKERS = ["LITE", "2330", "NVDA", "TSM", "AMD", "ORCL", "2454", "PLTR"]
+REQUIRED_BASELINE_TICKERS = ["LITE", "MRVL", "2330", "NVDA", "TSM", "AMD", "ORCL", "2454", "PLTR"]
 # Expected ticker count for the coverage criterion (C1).
 # The watchlist grew 31 -> 32 on 2026-11-13 (PLTR restored). Hardcoding a stale
 # count silently broke C1. run_loop.sh now exports EXPECTED_TOTAL_TICKERS from the
@@ -175,6 +191,101 @@ def _read_metric_from_state(loop_state_path: str, key: str) -> str | None:
     return m.group(1).strip() if m else None
 
 
+VAULT_ALERT_DIRS = [
+    "/home/pigo/Documents/Pigo_Obsidian/00-Inbox",
+    "/home/pigo/Documents/Pigo_Obsidian/08-Learning/Projects/quant-finance",
+]
+
+
+def write_alert_note(review: dict, fetch_entries: list, alert_dir: str = None) -> str:
+    """Write the vault alert note for SUSPECT/ERROR findings.
+
+    Bug fix 2026-11-20: the alert note used to be written by run_loop.sh at
+    Step 3.5 — i.e. AFTER the reviewer had already evaluated Criterion 5
+    ("異常告警: actionable findings have an alert note"). C5 therefore read
+    "alert note exists=False" on the very first run of a day, failed, and
+    blocked the write — a structural ordering bug, not a real data problem.
+    The reviewer now owns the alert note: it writes the note while it is
+    assembling the verdict, so C5 evaluates a note that is already on disk.
+
+    Returns the path of the written note, or "" when nothing needed writing.
+    """
+    actionable = [f for f in review.get("findings", []) if f.get("severity") in ("SUSPECT", "ERROR")]
+    if not actionable:
+        return ""
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    out_dir = Path(alert_dir) if alert_dir else Path(VAULT_ALERT_DIRS[0])
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"{today}_alert-research-heartbeat.md"
+
+    try:
+        tw = timezone(timedelta(hours=8))
+    except Exception:
+        tw = timezone.utc
+    ts = datetime.now(tw).strftime("%Y-%m-%d %H:%M")
+
+    price_map = {e.get("ticker"): e for e in fetch_entries if isinstance(e, dict)}
+
+    lines = [
+        "---",
+        f"title: 研究心跳異常告警 {today}",
+        "source: research-heartbeat-loop",
+        "processed: true",
+        "tags: [研究心跳, 異常告警, finance]",
+        f"created: {today}",
+        "---",
+        "",
+        f"# 研究心跳異常告警 {today}",
+        "",
+        f"- **產生時間**：{ts}（Asia/Taipei）",
+        f"- **verdict**：{review.get('overall')}（score {review.get('score')}）",
+        f"- **異常筆數**：{len(actionable)}",
+        "",
+        "## 異常清單",
+        "",
+        "| 級別 | Ticker | 規則 | 說明 |",
+        "|---|---|---|---|",
+    ]
+    for f in actionable:
+        msg = (f.get("message") or "").replace("|", "\\|")
+        lines.append(f"| {f.get('severity')} | {f.get('ticker', '-')} | {f.get('rule', '-')} | {msg} |")
+
+    lines += ["", "## 本次報價", "", "| Ticker | 交易所 | 價格 | 幣別 | 漲跌幅 |", "|---|---|---|---|---|"]
+    # One row per ticker, not per finding: a ticker with two findings (e.g. band +
+    # change_detection) used to be listed twice with identical values.
+    seen_tickers = set()
+    for f in actionable:
+        tk = f.get("ticker")
+        if tk in seen_tickers:
+            continue
+        seen_tickers.add(tk)
+        e = price_map.get(tk)
+        if not e:
+            continue
+        p = e.get("price")
+        p_str = f"{p:,.2f}" if isinstance(p, (int, float)) else "N/A"
+        chg = e.get("change_pct")
+        c_str = f"{chg:+.2f}%" if isinstance(chg, (int, float)) else "-"
+        lines.append(f"| {tk} | {e.get('exchange', '-')} | {p_str} | {e.get('currency', '-')} | {c_str} |")
+
+    lines += [
+        "",
+        "## 建議處理",
+        "",
+        "- SUSPECT：先對照其他報價來源（Yahoo Finance / 交易所官網）確認真值，再決定是否修正 band 或 parser。",
+        "- ERROR：屬於抓取／傳輸失敗，需確認 Google Finance 頁面是否仍可達。",
+        "- 已產生 `loop-report` 與 reviewer JSON，詳見 `~/Downloads/Sotck/`。",
+        "",
+        "---",
+        "",
+        "*Generated by reviewer-finance (alert note)*",
+    ]
+
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return str(out)
+
+
 def evaluate_completion_criteria(
     summary: dict,
     findings: list,
@@ -192,17 +303,27 @@ def evaluate_completion_criteria(
     """
     criteria_results = []
     
-    # Criterion 1: 覆蓋率 31/31
+    # Criterion 1: 覆蓋率 32/32
     total = summary.get("total", 0)
     ok_count = summary.get("ok", 0)
     suspect = summary.get("suspect", 0)
     error_count = summary.get("error", 0)
     coverage_pct = (total / EXPECTED_TOTAL_TICKERS * 100) if EXPECTED_TOTAL_TICKERS else 0
-    c1_pass = total == EXPECTED_TOTAL_TICKERS
+    # Bug fix 2026-11-19: the gate used to compare only `total == EXPECTED`,
+    # i.e. it counted ROWS and not OK rows. On 2026-11-19 Google Finance hard-
+    # blocked this host with HTTP 403 and every ticker came back
+    # status=unavailable; the batch still had 32 rows, so C1 passed and the
+    # whole loop reported PASS (score=100) with 0/32 real quotes. The gate must
+    # require the rows to actually carry usable data: either a priced OK row, or
+    # an explicit SUSPECT/ERROR finding that explains the gap.
+    priced_rows = summary.get("priced", ok_count)
+    c1_pass = (total == EXPECTED_TOTAL_TICKERS
+               and (ok_count + suspect + error_count) >= EXPECTED_TOTAL_TICKERS
+               and priced_rows > 0)
     criteria_results.append({
         "id": 1, "name": f"覆蓋率 {EXPECTED_TOTAL_TICKERS}/{EXPECTED_TOTAL_TICKERS}",
         "status": "PASS" if c1_pass else "FAIL",
-        "detail": f"total={total}/{EXPECTED_TOTAL_TICKERS} (ok={ok_count}, suspect={suspect}, error={error_count})"
+        "detail": f"total={total}/{EXPECTED_TOTAL_TICKERS} (ok={ok_count}, suspect={suspect}, error={error_count}, priced={priced_rows})"
     })
     
     # Criterion 2: 帶寬合規（0 SUSPECT from KNOWN_TICKER_BANDS）
@@ -239,13 +360,17 @@ def evaluate_completion_criteria(
     
     # Criterion 5: 異常告警（SUSPECT/ERROR 都有 alert note in vault）
     # Best-effort check: search vault 00-Inbox for today's alert note if any SUSPECT/ERROR
+    #
+    # Bug fix 2026-11-20: the note is written by the reviewer itself (see
+    # write_alert_note) BEFORE these criteria are evaluated. It used to be
+    # written by run_loop.sh at Step 3.5, after the review had already judged
+    # this criterion, so C5 read "alert note exists=False" on the first run of
+    # every day and failed the gate for a note that did in fact get written
+    # seconds later.
     alert_note_exists = False
     if findings:
         today = datetime.now().strftime("%Y-%m-%d")
-        for vault_path in [
-            "/home/pigo/Documents/Pigo_Obsidian/00-Inbox",
-            "/home/pigo/Documents/Pigo_Obsidian/08-Learning/Projects/quant-finance",
-        ]:
+        for vault_path in VAULT_ALERT_DIRS:
             if Path(vault_path).exists():
                 for f in Path(vault_path).glob(f"{today}_alert-*.md"):
                     if f.exists():
@@ -524,6 +649,27 @@ def review(report_path: str, loop_state_path: str = None, enable_kline: bool = F
     # Score: ok=full credit, suspect=-5, error=-10 (per ticker)
     score = 100 - (suspect_count * 5) - (error_count * 10)
     score = max(0, min(100, score))
+
+    # Count rows that actually carry a usable price. Rows with status
+    # 'unavailable' are skipped above via `continue`, so they never reach
+    # ok/suspect/error counters — they would otherwise vanish from the summary
+    # and let a fully-empty batch look clean. (Bug fix 2026-11-19.)
+    priced_count = sum(
+        1 for e in data
+        if isinstance(e, dict)
+        and e.get("status") == "ok"
+        and isinstance(e.get("price"), (int, float))
+        and e.get("price") > 0
+    )
+
+    # Coverage penalty: a batch that fetched nothing scored a perfect 100
+    # because the unavailable rows were skipped before the counters ran.
+    # Charge the full weight of every missing priced row (2 points each) so
+    # the score reflects how much real data the run actually produced.
+    if total > 0:
+        missing = max(0, total - priced_count)
+        score -= missing * 2
+        score = max(0, min(100, score))
     
     # Evaluate the 8 Loop Completion Criteria (Step 4: programatic gate)
     summary_dict = {
@@ -531,7 +677,33 @@ def review(report_path: str, loop_state_path: str = None, enable_kline: bool = F
         "suspect": suspect_count,
         "error": error_count,
         "total": total,
+        "priced": priced_count,
     }
+
+    # Bug fix 2026-11-20: write the vault alert note BEFORE the criteria are
+    # evaluated. Criterion 5 checks that a note exists for every SUSPECT/ERROR
+    # finding; the note used to be written by run_loop.sh at Step 3.5, i.e.
+    # after this function had already judged C5, so C5 could never pass on the
+    # first run of a day. The reviewer now owns the note, so C5 evaluates a note
+    # that is already on disk.
+    #
+    # The note embeds the verdict, and the verdict depends on C5, which depends
+    # on the note existing — so the note is written twice: once here with a
+    # provisional verdict (so C5 can see it), then rewritten below with the
+    # final verdict. Both writes target the same deterministic path, so the
+    # rewrite is an overwrite, not a duplicate.
+    def _write_note(overall: str) -> str:
+        try:
+            return write_alert_note(
+                {"overall": overall, "score": score, "findings": findings},
+                data,
+            )
+        except Exception as e:
+            print(f"⚠️  alert note write failed: {e}", file=sys.stderr)
+            return ""
+
+    alert_path = _write_note("PASS" if error_count == 0 else "FAIL")
+
     criteria_result = evaluate_completion_criteria(
         summary=summary_dict,
         findings=findings,
@@ -541,7 +713,11 @@ def review(report_path: str, loop_state_path: str = None, enable_kline: bool = F
     
     # Overall verdict: PASS iff score >= 95 AND error == 0 AND all criteria PASS
     overall = "PASS" if score >= 95 and error_count == 0 and criteria_result["loop_write_allowed"] else "FAIL"
-    
+
+    # Rewrite the alert note with the final verdict (see the note above).
+    if alert_path:
+        alert_path = _write_note(overall)
+
     return {
         "overall": overall,
         "score": score,
@@ -551,6 +727,7 @@ def review(report_path: str, loop_state_path: str = None, enable_kline: bool = F
         "criteria_passed": criteria_result["passed_count"],
         "criteria_failed": criteria_result["failed_count"],
         "loop_write_allowed": criteria_result["loop_write_allowed"],
+        "alert_note": alert_path,
     }
 
 
@@ -597,39 +774,40 @@ def parse_loop_state_prices(loop_state_path: str) -> dict[str, float]:
         #    bold timestamp line like `**2026-11-12 07:07 UTC**`.
         blocks = list(re.finditer(r'^\*\*\d{4}-\d{2}-\d{2}[^*\n]*\*\*\s*$',
                                   section, re.MULTILINE))
-        if blocks:
-            start = blocks[0].end()
-            end = blocks[1].start() if len(blocks) > 1 else len(section)
-            block = section[start:end]
-        else:
-            # Fallback: no timestamped blocks — use the whole section.
-            block = section
 
-        for line in block.split("\n"):
-            # Skip empty lines
-            if not line.strip():
-                continue
-            
-            # Simple pattern: - TICKER ... $PRICE or **$PRICE** (works with LOOP-STATE.md format)
-            # Handles: $722.05, **$722.05**, NT$2,450, **NT$2,450**
-            m = re.search(r'- ([A-Z]{1,5}|\d{4})[^0-9]*\$?\*?\*?([0-9,]+\.?\d*)', line)
-            if m:
-                ticker = m.group(1)
-                # Skip if ticker looks like a year (2026) - but allow stock codes like 2330
-                # Stock codes: 4 digits but in range 1000-9999 (reasonable for Taiwan stock codes)
-                if len(ticker) == 4 and ticker.isdigit():
-                    # Skip only if it's clearly a year (2000-2030 range is ambiguous)
-                    year_candidate = int(ticker)
-                    if 2000 <= year_candidate <= 2030:
-                        # Could be a year - skip
-                        continue
-                try:
-                    price = float(m.group(2).replace(",", ""))
-                    # Validate: price should be reasonable (10-10000 for stocks)
-                    if 10 <= price <= 10000:
-                        prices[ticker] = price
-                except ValueError:
-                    pass
+        def _scan(text: str) -> dict:
+            found: dict = {}
+            for line in text.split("\n"):
+                if not line.strip():
+                    continue
+                m = re.search(r'- ([A-Z]{1,5}|\d{4})[^0-9]*\$?\*?\*?([0-9,]+\.?\d*)', line)
+                if m:
+                    ticker = m.group(1)
+                    if len(ticker) == 4 and ticker.isdigit():
+                        if 2000 <= int(ticker) <= 2030:
+                            continue
+                    try:
+                        price = float(m.group(2).replace(",", ""))
+                        if 10 <= price <= 10000:
+                            found[ticker] = price
+                    except ValueError:
+                        pass
+            return found
+
+        # Bug fix 2026-11-19: a failed run (0/32 fetched) writes a timestamped
+        # block with NO baseline lines. The newest block was then the empty
+        # one, so every ticker lost its change-vs-baseline comparison. Walk the
+        # blocks newest→oldest and use the first one that carries prices.
+        if blocks:
+            for i, bm in enumerate(blocks):
+                start = bm.end()
+                end = blocks[i + 1].start() if i + 1 < len(blocks) else len(section)
+                found = _scan(section[start:end])
+                if found:
+                    prices = found
+                    break
+        else:
+            prices = _scan(section)
     except Exception as e:
         import sys
         print(f"warn: parse_loop_state_prices failed: {e}", file=sys.stderr)
