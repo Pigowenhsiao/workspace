@@ -118,6 +118,9 @@ def _is_real_mojibake(before: str, after: str) -> bool:
     return False
 
 
+EXEMPT_MARKER = 'mojibake-exempt'  # substring: matches `<!-- mojibake-exempt: ... -->`
+
+
 def process_file(path: str, apply_changes: bool) -> bool:
     """Returns True only if a SAFE repair was available (badness>0 alone is
     a known false positive on CJK punctuation — Pattern OOO appendix)."""
@@ -126,6 +129,12 @@ def process_file(path: str, apply_changes: bool) -> bool:
     except (UnicodeDecodeError, OSError):
         return False
     if badness(text) <= 0:
+        return False
+    # Teaching material that deliberately contains mojibake strings
+    # (e.g. the Pattern OOO-3 session reference demoing false positives)
+    # must never be "repaired" — doing so silently corrupts legitimate
+    # content (Å³ -> ų). Files opting out carry the EXEMPT_MARKER.
+    if EXEMPT_MARKER in text:
         return False
     lines = text.split('\n')
     fence = False

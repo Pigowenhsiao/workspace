@@ -1,17 +1,13 @@
 #!/usr/bin/env python3
 """
-Skill Name Collision Guard (Pattern HHH / FFFF recurrence detector)
+Skill Name Collision Guard
 
-Detects the class of defect that repeatedly breaks cron jobs:
-  two or more SKILL.md trees under the SAME skills root declare the SAME
-  frontmatter `name`, with DIFFERENT content. The Hermes loader
-  (tools/skills_tool.locate_skill) refuses to guess ("Ambiguous skill name"),
-  the cron scheduler then silently skips the skill, and the job still reports
-  last_status=ok (Pattern FFFF). Whenever either copy is later edited by an
-  upstream job, the two diverge again and the ambiguity silently returns.
+Detects same-tier duplicate `SKILL.md` frontmatter names with different file contents, which make Hermes refuse bare-name resolution. A cron is affected only when its explicit `skills` or `skill` binding includes that name; otherwise the collision may affect manual lookup without affecting scheduled jobs. A successful job status alone does not prove that its bound skill loaded.
 
 The loader only auto-resolves when the same-root copies are byte-identical
-(provably_same_skill), so an identical pair is NOT reported as a defect.
+(provably_same_skill), so an identical pair is NOT reported as a resolver ambiguity.
+This check diagnoses name resolution only; before moving or merging a candidate,
+compare its complete directory manifest because support files may still differ.
 
 Usage:
     python3 ~/.hermes/skills/neat-freak/scripts/skill-collision-check.py
@@ -20,7 +16,7 @@ Usage:
 
 Exit codes:
     0 = no ambiguous collision (identical same-name copies are tolerated)
-    1 = at least one ambiguous collision found (job-affecting risk)
+    1 = at least one ambiguous collision found (resolver risk; cron impact requires a matching explicit skill binding)
 
 Must be run with the Hermes venv python when it needs the loader:
     ~/.hermes/hermes-agent/.venv/bin/python
@@ -150,10 +146,12 @@ def main() -> int:
 
     if ambiguous:
         print("")
-        print("Remediation (zero-deletion):")
-        print("  1. tar -czf ~/.hermes/cache/scratch/<name>-collision-<date>.tar.gz -C <parent> <dir>")
-        print("  2. mv <stale-dir> ~/.hermes/skills/.archive/<name>-<date>   # .archive is loader-excluded")
-        print("  3. re-measure with the Hermes venv python (system python3 fails on hermes_yaml import)")
+        print("Next steps (read-only until Pigo approves an exact archive plan):")
+        print("  1. Check explicit cron skills/skill bindings and skills.auto_load; a collision is not automatically a cron failure.")
+        print("  2. Compare complete candidate directory manifests before judging a copy stale; this scanner hashes SKILL.md only.")
+        print("  3. Test bare and root-relative names with skill_view; do not infer resolution from this scan alone.")
+        print("  4. Never delete skills; propose an exact reversible move to .archive preserving source-relative paths, then obtain Pigo approval.")
+        print("  5. After an approved move, re-run this scan and verify the affected bare/path-qualified lookups.")
 
     return 1 if ambiguous else 0
 

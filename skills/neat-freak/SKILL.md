@@ -2684,6 +2684,71 @@ triage run 只 remap 它自己處理的批次，舊批次 index 行若連結檔�
 
 - **[references/skill-index-2026-11-16-session.md](references/skill-index-2026-11-16-session.md)** — 五 Phase 全綠；Pattern GGGG 新增（run 之間的籠統標籤會被下個 run 當免死金牌：11-15 說 "16 broken 全是 gitignored transcript scratch"，實測僅 5/16 是 transcript——7 條是 arXiv 落位 remap 漏網（落位腳本剝掉檔名全形標點 ：，，index 連結卻用原始標題檔名）、2 條是從未進 git 的幽靈檔案、1 條是筆記內文 wikilink 指舊 Inbox 路徑；每條斷鏈都要跑 `git log --all --name-only` + NFC basename 配對逐條定性）。本次 `00-Inbox/index.md` md-link 斷鏈 16→0（commit `61d660bd9`）
 
+## Pattern TTTT（2026-11-30 第三十 run 初發現）：cron job 回報 `last_status=ok` 但 agent turn 被截斷 → 交付物根本沒產出
+
+**症狀**：Hermes 每日智慧備份 cron（job `337ca0092eb1`，`0 0 * * *`）在 11-30 00:02 的
+cron output（`~/.hermes/cron/output/337ca0092eb1/2026-11-30_00-02-27.md`）中，
+**final response 只有一行**：
+
+> No backup-specific lessons found. Let me check the `.hermes` top-level structure
+> to confirm what will be included, then run the script.
+
+agent turn 在「準備執行腳本」的前一句就結束 →
+`~/Documents/hermes-backups/hermes-backup-20261130_*.tar.gz` **不存在**，
+但 registry 裡 `last_status=ok`、`last_error=null`、`failure_streak=0`。
+
+**根因**：
+1. job 是 **agent 型**（`no_agent=False` + prompt），交付物必須由 agent turn 實際執行腳本才會產生。
+2. agent turn 可能**在執行工具前被截斷**（長 prompt 耗盡輸出預算 / provider 異常 / 中斷）。
+3. registry 只記 job 的**回覆產出**，不驗證**任務的實際產物** → 綠燈。
+
+這是 Pattern FFFF 的**姊妹型**：Pattern FFFF 是「宣告的 skill 沒載入但 job 報綠燈」，
+Pattern TTTT 是「宣告的任務沒執行但 job 報綠燈」。**共同根因都是 registry 缺少產物層斷言。**
+
+**預防**：
+1. **健康判定必須查「產物存在性」，不可只看 `last_status`**。
+   neat-freak Phase 5 應斷言「今日 tarball 存在且 `tar -tzf` 可列出內容」，而非目視 job 狀態。
+2. **能改成 script 型的 job 就改**：`no_agent=True` + `script:` 走純腳本路徑，
+   繞開 agent turn 截斷這個失效點（每日備份完全適用）。
+3. 關鍵路徑應有**第二道獨立產物檢查**（例如 neat-freak 自己的 Phase 5）。
+4. 若必須保留 agent 型 job，prompt 內加**硬性順序約束**：先執行腳本 → 再輸出回報。
+
+**量測方法**：
+```bash
+# 找出「回報 ok 但無今日產物」的 job
+python3 -c "
+import json
+d=json.load(open('/home/pigo/.hermes/cron/jobs.json'))
+jobs = d if isinstance(d,list) else d.get('jobs',d)
+if isinstance(jobs,dict): jobs=list(jobs.values())
+for j in jobs:
+    if j.get('id')=='337ca0092eb1':
+        print(j.get('name'), j.get('last_status'), j.get('last_error'))
+"
+# 核對產物（應為空）
+ls -la ~/Documents/hermes-backups/ | grep "$(date +%Y%m%d)"
+```
+
+## Pattern TTTT-2（2026-11-30 第三十 run 實測）：cron job 的 legacy `skill` 欄位是死 binding
+
+**症狀**：job `cf6d3fac7156`（morning-brief）同時帶
+`"skills": ["productivity/aihot"]` 與 `"skill": "research/aihot"`，
+而 `research/aihot` **已不存在於 skills root**（11-26 批次 archive 移出）。
+`skill_view()` 全量掃描把它報成 `UNRESOLVABLE`。
+
+**根因**：`cron/scheduler_prompt.py::_job_skill_names()` 的實作是
+```python
+skills = job.get("skills")
+if skills is None:
+    legacy = job.get("skill")
+    skills = [legacy] if legacy else []
+```
+→ **`skills` 有值時 legacy `skill` 欄位被完全忽略**（實測 11-29 cron output 第 10 行
+確認載入的是 `productivity/aihot`）。
+
+**結論**：不影響實際執行，但**污染 Pattern FFFF 的量測訊號**（假 UNRESOLVABLE）。
+修改 job 欄位屬設定變更，需 Pigo 確認後才動。
+
 ## Pattern HHH（2026-11-16 初發現）：canonical 被上游 job 改寫，會讓「已修好的同名副本」重新變 ambiguous
 
 **症狀**：11-13 run 依 Pattern FFFF 把 `~/.hermes/skills/productivity/mail-triage` 覆寫成 root `mail-triage` 的 byte-identical 副本，loader 量測 12/12 success、ambiguity 歸零。
@@ -3113,3 +3178,21 @@ ftfy 的 `badness()` 是為西方文字設計的 heuristic，`'中文'` 這種�
 ## 附：2026-11-26 16:00 UTC run 新增參考
 
 - **[references/skill-index-2026-11-26b-session.md](references/skill-index-2026-11-26b-session.md)** — 本機（/home/pigo）同日 run。**新 Pattern OOO-2**：`mojibake-repair.py` 預設 roots 只涵蓋 `~/.hermes/skills` 與 `~/Documents/Agent/skills`，**漏掉 loader 實際服務的 `~/.hermes/hermes-agent/skills/` 與 `~/.hermes/profiles/*/skills/`** → 過去每輪「0 hits」是假綠燈，4 個 runtime 副本實際帶 double-encoded 中文（badness 190）。**新 Pattern OOO-3**：ftfy 的 latin-1 round-trip 假陽性會把合法 `Å³` 修成 `ų`（靜默資料毀損）→ 放寬門檻必須同時加 marker 守門（`â€`/`Ã`/`ðŸ`/`Â°` 等），10 條用例全過，67 → 53 hits 全為真 mojibake，53 檔行數零變化、複掃 0 hits（15,118 檔）。Agent repo 落後上游 8 commit → 衝突預檢（12 modified 零重疊 / 6 untracked 重疊且內容不同）→ 備份 + `mv` 側移 + `git pull --ff-only`（0/0）+ `localhost-` 前綴還原本機版本（兩端產物並存，零刪除）；Skill_Index 762/762 全綠；SKILL.md 五棵樹 md5 全等 `c7de1d0a5b4df225880207dccfd6c087`；120 refs 三棵樹 byte-identical；碰撞 26 持平；cron output 移除 20 檔/726.8 KB；**備份覆蓋率仍缺記憶三軌/skills/plugins/kanban.db/profile .env（Pattern NNNN 未修）**。
+
+
+## 附：2026-11-28 run 新增參考
+
+- **[references/skill-index-2026-11-28-session.md](references/skill-index-2026-11-28-session.md)** — **Pattern KKKK 延伸：mojibake gate 會吃掉「教材本體」**。dry-run 抓到 `skill-index-2026-11-26b-session.md`（canonical + workspace 兩份）——該檔正是主張「放寬 ftfy 門檻」的 Pattern OOO-3 教材，內容含合法 `Å³` 與 marker 清單（`Â°`/`Â©`），門檻一放宽 gate 就會把它修成 `ų`/`°`/`©`＝靜默毀損教材。先前各輪逃過只是因旧門檻湊巧擋住，**「教材被自己的工具吃掉」是必然形態**。修法：`mojibake-repair.py` 新增 `EXEMPT_MARKER` substring 豁免 + 教材檔頭標記；負向測試證明豁免生效（found 0）且真 mojibake 仍被抓到（found 1）。**另**：對 canonical 樹 `importlib` 載入 gate 驗證會產生 `scripts/__pycache__` → sync-check 立即紅燈（Pattern H item 20 自我再現），驗證後必查。五 Phase 全綠：Vault dangling tree `a450be76` 按 Pattern EEE 清除、Skill_Index 762 三口徑 + 雙向 762=762、RRR 0 mismatch、collision 92/82 持平、cron output 全 <100、backup 覆蓋 .env×4 + memory 三軌 + kanban.db + plugins（11-26b 的 Pattern NNNN 缺口在本輪量測已不存在）。
+
+## 附：2026-11-29 run 新增參考
+
+- **[references/skill-index-2026-11-29-session.md](references/skill-index-2026-11-29-session.md)** — **Pattern QQQQ 新增**（frontmatter 注入器吞掉閉合 `---` fence：`location: "X/"## 標題` 黏同一行 → YAML 整段 parse 失敗；RR/SS 家族第三型；偵測 `^location: "[^"]*"\#\# ` 全 vault grep，binary 模式拆分修復；11-27/28 批次 33 檔受害）。另：`05_Papers/index.md` 對 arxiv/ 子層 11-25~11-27 批次完全沒收錄＝hf-daily 落位管線不更新 papers index（結構債上呈）；本輪補 11-28/29 六檔區塊。Vault inbox 3 檔 hf-daily arXiv content-first 落位；Agent repo 檢查全綠無動作。
+
+## 附：2026-11-30 run 新增參考
+
+- **[references/skill-index-2026-11-30b-session.md](references/skill-index-2026-11-30b-session.md)** — 18:00 CST run（/home/x）：入庫跨 repo 成套的 **Vault Filing Authority 治理契約**（Vault 6 檔 commit+merge 8 遠端 commits；x-agent `get_inbox_dir()` fail-closed X-Notes guard + unittest 2/2 → push）；Pattern UUU 前置量測通過（遠端零触碰 6 檔、merge-tree 無衝突、憑證乾淨）；Pattern MMMM 守門：P1 repo 副本多出的 HF papers 裁定非本機事實（jobs.json 無該兩 job）→ 不併入 canonical；Vault dangling tree `6d0eddbf` 按 EEE 清除；五 Phase 全綠（collision 91/81 持平、RRR 0、mojibake 12,718 檔 0 hits）。
+- **[references/skill-index-2026-11-30-session.md](references/skill-index-2026-11-30-session.md)** — 例行 run（06:00 CST, /home/x），五 Phase 全綠，無新 Pattern。量測值：Skill_Index 762 三口徑一致 / 雙向 index-only 0；RRR 0 mismatch；collision 91 同名群 / 81 AMBIG（-1）；cron-declared skills `UNRESOLVABLE = []`；mojibake 12,716 檔 0 hits；cron output 最大 50 檔；backup `20261130_0300` 含 .env×4 + memory 三軌。Pattern MMMM 守門正常運作：P1 差異為跨主機並陳超集（預期），僅目標性刷新 /home/x 複測日期註記（himalaya/xurl/gmail_app_password/mail-triage job 仍不存在）並 push。
+
+## 附：2026-11-30 16:00 UTC run 新增參考
+
+- **[references/skill-index-2026-11-30c-session.md](references/skill-index-2026-11-30c-session.md)** — 第三十 run（/home/pigo，16:00 UTC）。**新 Pattern TTTT**（cron 回報 `last_status=ok` 但 agent turn 在執行腳本前被截斷 → 每日備份 tarball 未產出；本輪手動補跑 109 MB 驗證通過）。**新 Pattern TTTT-2**（cron legacy `skill` 欄位在 `skills` 有值時被忽略 → `research/aihot` 死 binding，污染 FFFF 量測訊號）。**canonical 落後共享 Agent repo 6 檔 → 單向補齊**（含 11-28 的 `EXEMPT_MARKER` 功能性修補；canonical 是共享 repo 的下游消費者卻無反向同步機制，落差會每輪重新累積 → 列為最大復發點）。**新 AMBIG `gstack-claude-code`**（11-30 01:04 在 category 路徑下新建 → Pattern VVV 復發；無 cron 綁定故非 cron 失效）。**碰撞 26 → 1 為真實下降非偵測回歸**（用 11-16 舊版腳本重跑同一環境同樣得 1；實因 11-26 批次 archive 移出 25 組，該 archive 是唯一證據不可刪）。mojibake 14,969 檔 0 hits（EXEMPT_MARKER 生效，教材本體未被自我修復）；Skill_Index 762/762 全綠；SKILL.md 五份 md5 全等 `be863a07cee6ebc14252cdbed96ed838`、139 檔 tree byte-identical；cron output 移除 69 檔/1,389.5 KB；**備份覆蓋率記憶三軌 + skills + plugins + kanban.db + .env×6 全覆蓋 → 11-25/11-26 的 Decision #2 實質解決**。

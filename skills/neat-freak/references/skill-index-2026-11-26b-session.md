@@ -1,3 +1,5 @@
+<!-- mojibake-exempt: 本檔含 Pattern OOO-3 教材（Å³ / â€" 等刻意保留的 mojibake 範例），mojibake-repair.py 須跳過 -->
+
 # neat-freak session — 2026-11-26 16:00 UTC run（/home/pigo，本機第二十九 run）
 
 > 對應上游 `/home/x` 2026-11-26 18:00 CST run（`references/skill-index-2026-11-26-session.md`）。

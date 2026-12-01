@@ -34,3 +34,25 @@
   - `/home/pigo/.openclaw/workspace/memory/handoffs/hf-daily-papers_2026-08-02.md`
   - `/home/pigo/Documents/Pigo_Obsidian/00-Inbox/log.md`（已追加 2026-08-02 段落）
   - Git commit `8063d8ca`
+
+## 2026-11-30
+
+### neat-freak 第三十 run — 新 Pattern TTTT / TTTT-2
+
+- **Pattern TTTT**：cron job（`337ca0092eb1` 每日智慧備份）回報 `last_status=ok`，
+  但 agent turn 在執行腳本前被截斷 → 當日 tarball **未產出**。
+  這是 Pattern FFFF 的姊妹型（skill 沒載入 vs 任務沒執行），共同根因＝registry 缺產物層斷言。
+  本輪手動補跑 `bash /home/pigo/backup-hermes.sh` → 109 MB / 驗證通過 / 輪替 7 份。
+- **Pattern TTTT-2**：cron legacy `skill` 欄位在 `skills` 有值時被忽略
+  （`cron/scheduler_prompt.py::_job_skill_names()`）→ `research/aihot` 成為死 binding，
+  污染 Pattern FFFF 的量測訊號（假 UNRESOLVABLE）。不影響實際執行。
+- **canonical 落後共享 Agent repo 6 檔 → 單向補齊**（含 11-28 的 `EXEMPT_MARKER` 功能性修補）。
+  canonical 是共享 repo 的下游消費者卻無反向同步機制 → 落差會每輪重新累積，列為最大復發點。
+- **新 AMBIG `gstack-claude-code`**（11-30 01:04 在 category 路徑下新建 → Pattern VVV 復發）。
+- **碰撞 26 → 1 為真實下降非偵測回歸**（用 11-16 舊版腳本重跑同一環境同樣得 1）。
+- **備份覆蓋率**：記憶三軌 + skills + plugins + kanban.db + `.env`×6 全覆蓋
+  → 11-25 / 11-26 連續兩輪的 Decision #2 實質解決。
+- 相關檔案：
+  - `/home/pigo/.openclaw/workspace/memory/handoffs/neat-freak_2026-11-30.md`
+  - `~/.hermes/skills/neat-freak/references/skill-index-2026-11-30c-session.md`
+  - `~/Documents/Agent/skills/neat-freak/SKILL.md`（Pattern TTTT / TTTT-2 章節）
