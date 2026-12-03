@@ -3197,6 +3197,33 @@ ftfy 的 `badness()` 是為西方文字設計的 heuristic，`'中文'` 這種�
 
 - **[references/skill-index-2026-11-30c-session.md](references/skill-index-2026-11-30c-session.md)** — 第三十 run（/home/pigo，16:00 UTC）。**新 Pattern TTTT**（cron 回報 `last_status=ok` 但 agent turn 在執行腳本前被截斷 → 每日備份 tarball 未產出；本輪手動補跑 109 MB 驗證通過）。**新 Pattern TTTT-2**（cron legacy `skill` 欄位在 `skills` 有值時被忽略 → `research/aihot` 死 binding，污染 FFFF 量測訊號）。**canonical 落後共享 Agent repo 6 檔 → 單向補齊**（含 11-28 的 `EXEMPT_MARKER` 功能性修補；canonical 是共享 repo 的下游消費者卻無反向同步機制，落差會每輪重新累積 → 列為最大復發點）。**新 AMBIG `gstack-claude-code`**（11-30 01:04 在 category 路徑下新建 → Pattern VVV 復發；無 cron 綁定故非 cron 失效）。**碰撞 26 → 1 為真實下降非偵測回歸**（用 11-16 舊版腳本重跑同一環境同樣得 1；實因 11-26 批次 archive 移出 25 組，該 archive 是唯一證據不可刪）。mojibake 14,969 檔 0 hits（EXEMPT_MARKER 生效，教材本體未被自我修復）；Skill_Index 762/762 全綠；SKILL.md 五份 md5 全等 `be863a07cee6ebc14252cdbed96ed838`、139 檔 tree byte-identical；cron output 移除 69 檔/1,389.5 KB；**備份覆蓋率記憶三軌 + skills + plugins + kanban.db + .env×6 全覆蓋 → 11-25/11-26 的 Decision #2 實質解決**。
 
+
+## 長期機制（Decision #5 系列，不再隨 run 累積）
+
+### 反向同步守門（Pattern TTTT-3 根治，2026-12-01 上線）
+`~/.hermes/scripts/reverse-sync-check.py` 已接入 `neat-freak-hourly.sh` 第 2.6 節。
+- **比較口徑**：頂層 bare-name 雙軌 skill 樹、逐檔 sha256；排除 README（repo-owned）、`-bak`/`.orig`/`.rej`、`.archive`、`gstack`、`_gstack-command`
+- **四分類**：`REVERSE-DRIFT`（repo mtime 較新 → canonical 落後，**必須補齊 canonical**）、`FORWARD-DRIFT`（canonical 較新 → 下輪 commit 回 repo）、`REPO-ONLY`（repo 有 canonical 無，代際結構差，人工判斷）、`CLEAN`
+- **處置規則**：reverse 檔補齊前先把 canonical 舊版存到 `~/.hermes/workspace-backups/<skill>-canonical-<date>/`；repo-only 的 `devops/` 子樹屬 canonical 領先（canonical 端知識庫），走 FORWARD 補回 repo
+- **exit code**：0=clean、1=有 reverse（每小時 job WARN）、2=僅 forward
+
+### bundle-then-prune（Vault dangling 例行化，2026-12-03 起）
+dangling commit 每輪必增（active writers 的 rebase/amend 垃圾，3→26→再長）。零刪除底線下的標準程序：
+1. `git fsck --unreachable --no-reflogs` 盤點 → dangling commits 清單
+2. 每個 dangling commit 建 temp ref `refs/neat-freak/dangling-backup/<date>/<sha>`
+3. `git bundle create .git/dangling-commits-<date>.bundle <refs...>` + **`bundle verify` 必須 okay**
+4. 刪 temp refs → `git reflog expire --expire=now --expire-unreachable=now --all` → `git gc --prune=now`
+5. 驗證 `fsck` dangling = 0
+**注意**：只 `gc` 不 expire reflog 會無效（上輪教訓）；rebase 進行中的暫態 missing blob 要 rebase 完成後複測（Pattern YYY 附帶教訓）。bundle 檔留在 `.git/`，>3 份時可考慮輪替（尚未裁定）。
+
+### 強制同步（本地為主）程序（2026-12-03 確立）
+Pigo 裁定「依本地為主強制遠端與本地同步」時的標準流程：
+1. `git fetch` → 量測 ahead/behind
+2. **先 bundle 存底 `origin/main`**（`.git/force-sync-safety-remote-main-<date>.bundle`，verify okay）
+3. 遠端獨有 commits **逐一 cherry-pick 移植进本地**（不是裸 force 丟掉）：附錄/run 記錄衝突一律 union 兩段都保留；同檔內容衝突比 mtime/大小,本地 superset 採 ours；被本地刻意刪除的檔案維持刪除
+4. `git push --force-with-lease`（不用裸 `--force`）
+5. 回報哪些遠端內容被移植、哪些被本地裁定覆蓋
+
 ## 附：2026-12-01 run 新增參考
 
 - **[references/skill-index-2026-12-01-session.md](references/skill-index-2026-12-01-session.md)** — 例行 run（06:00 CST, /home/x），五 Phase 全綠，無新 Pattern。量測值：Skill_Index 762 三口徑一致 + 雙向 index↔disk 762=762（排除 `_dead-skills`/`_revived`/`.bak`）；RRR 0 mismatch；collision 91 同名群 / 81 AMBIG（持平）；mojibake 12,720 檔 0 hits；cron output 最大 50 檔；Vault `git fsck --full` 完全無輸出。**Pattern MMMM 適用範圍補充**：cron-declared skills 量測的「12 個」是 `/home/pigo` 主機的 job 集——本機 jobs.json 只宣告 1 個 skill（`neat-freak`）。job/skill 宣告數量同屬主機特定事實，比對基準不可跨機套用（UNRESOLVABLE 兩機皆 []）。
