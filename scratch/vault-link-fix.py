@@ -71,6 +71,26 @@ for dp, dirs, fs in os.walk(ROOT):
 
 norm_keys = list(by_norm.keys())
 
+# --- GUARD (2026-12-04, Pattern AAAA-2): date-aware exact match ----------
+# The index above keys notes by their DATE-STRIPPED basename, so every
+# "*_News-Update.md" note (112 of them) collapses into ONE bucket and the
+# mtime tiebreak then lands on the NEWEST note instead of the day the link
+# named. That produced 5 wrong-note links on 2026-12-02.
+#
+# Rule: if the dead link's own stem carries a date prefix, the candidate must
+# carry the SAME date prefix. Date-stripped fallback is only allowed when the
+# link stem itself has no date.
+by_date = collections.defaultdict(set)
+for rel, base in files:
+    m = re.match(r'^(\d{4}-\d{2}-\d{2})_', base)
+    if m:
+        by_date[m.group(1)].add(rel)
+
+
+def date_of(stem):
+    m = re.match(r'^(\d{4}-\d{2}-\d{2})_', stem)
+    return m.group(1) if m else None
+
 
 def numeric_id(name):
     """Extract a trailing numeric id (tweet id / post id) from a filename."""
@@ -110,6 +130,20 @@ def resolve(raw):
     # 1) exact basename (ignoring date/arxiv prefix + punctuation)
     hits = by_norm.get(k)
     if hits:
+        # GUARD: a link that names a specific day must land on that day.
+        d = date_of(bn)
+        if d:
+            same_day = {c for c in hits if date_of(os.path.basename(c)[:-3]) == d}
+            if same_day:
+                hits = same_day
+            else:
+                # the day-specific file is gone; only a date-stripped fallback
+                # is acceptable here, and only if it is UNIQUE.
+                stripped = {c for c in hits if not date_of(os.path.basename(c)[:-3])}
+                if len(stripped) == 1:
+                    hits = stripped
+                else:
+                    return (None, 'date-guard')
         return (pick(sorted(hits)), 'exact')
 
     # 2) target title is a truncation of the real filename
