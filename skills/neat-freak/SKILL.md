@@ -15,6 +15,7 @@ description: >
 
 ## Description
 
+
 會話結束後對專案文件與 Agent 記憶進行全面審查與同步，確保專案知識不會過期或遺漏。
 適用於：使用者在開發現場說「同步一下」、「整理文件」、「更新記憶」、「收尾」等階段性整理指令時；
 或文件出現過期、記憶衝突、需交接給隊友或接手 Agent 的情境。
@@ -24,6 +25,7 @@ description: >
 > 遵循開放 Agent Skill 規範。
 
 ## Cron 調用方式
+
 
 **正確路徑：`neat-freak`**（bare name，無前綴）
 
@@ -43,6 +45,7 @@ print(skill_view(name='neat-freak')[:120])
 ⚠️ 但 `~/.hermes/skills/productivity/` 下還有 15 個與 top-level 同名的重複 skill（aihot, brave-search, weather, vault-knowledge, obsidian-cli 等），同樣會造成該 15 個名稱的 ambiguity。**若哪個名稱報 ambiguous，重複來源就是 `productivity/<name>`。**
 
 ## 腐蝕圖譜（Corruption Map）
+
 
 維護過程中發現的陷阱，按發現日期編號。**每次執行 Skill 都必須重讀這份圖譜**，不能只靠記憶。
 
@@ -201,6 +204,7 @@ print(skill_view(name='neat-freak')[:120])
 
 ## Pattern T：Merge conflict 複雜度即時信號——多層同時衝突（2026-05-18）
 
+
 25. **Merge 時 Summary header + 多個 per-section header 同時 conflict 是複雜度的確定信號**...
 
 ---
@@ -334,6 +338,7 @@ lines = data.split(b'\n')
 
 ## Pattern U：「Ahead Only」 divergence 的慣性停滯陷阱（2026-05-18）
 
+
 28. **Branch 只 ahead 不 behind 時，直覺是「遲早 push 就好」，導致慣性停滯**。症狀：workspace 落後 origin/main 0 個 commit，領先 2+ 個 commit，長期不 push。危險：累積的 housekeeping commit（Skill_Index cleanup、STATUS 追加）與 upstream 其他變更日益脫節，未來 merge 痛苦增加。
 
     **Pattern M 的「ahead → push 或 rebase -i squash」只給了方向，沒給觸發時機**。實戰經驗：
@@ -346,6 +351,7 @@ lines = data.split(b'\n')
     **特別記錄**：`git log --oneline origin/main..HEAD` 可快速窺見 ahead commits 的性質。
 
 ## Pattern X（2026-05-20）：Stash 遮蔽 branch divergence 真相
+
 
 **觸發**：`git stash list` 有內容時，`git status` 和 `git diff` 的輸出都基於 stash 層而非真實分支狀態。症狀：branch 看似 clean（ahead of origin/main by 1），但 `git stash list` 有 WIP stash；更危險的是 stash pop 可能帶來 conflict，把 WIP 狀態留在分支上。
 
@@ -361,6 +367,7 @@ lines = data.split(b'\n')
 3. Stash pop 時的 conflict 會把 WIP commit 節點留在分支上，導致 `git log --oneline origin/main..HEAD` 多出非預期的 commits
 
 ## Pattern Z（2026-05-22 初發現）：git index 與 HEAD 不同步導致虛假 modified
+
 
 **觸發**：`git status` 顯示 `modified: skills/neat-freak/scripts/skill-index-check.py`，但 `diff ~/.hermes/skills/neat-freak/scripts/skill-index-check.py ~/Documents/Agent/skills/neat-freak/scripts/skill-index-check.py` 輸出空白（兩檔案內容完全相同）。
 
@@ -409,6 +416,7 @@ git diff 只告訴你「兩個版本差多少」，不告訴你「哪個版本�
 
 ## Pattern AA（2026-05-20）：474 dangling rows 的真實性質——下游重構遺毒，非本次workspace問題
 
+
 **觀察**：skill-index-check.py 報告 474 dangling rows，幾乎覆蓋所有 `gsd-*`、`ce-*`、`superpowers/*`、`openclaw-imports/*` 等整類 skill。
 
 **根因**：這不是 workspace 的事實錯誤，而是 **upstream（origin/main）的 Skill_Index.md 落後於磁碟上已刪除的 skill 目錄**。Upstream 做了大規模 skill 搬家/刪除後，index 從未同步清理，累積了 474 個 dangling entries。
@@ -436,6 +444,7 @@ HEAD 的口徑比 origin/main 的 raw 行數更接近真實——因為 HEAD 已
 
 ## 為什麼這件事重要
 
+
 在 AI 協作開發中，程式碼可以隨時重寫，但**文件和記憶是跨會話、跨 Agent 的唯一橋梁**。
 如果記憶裡有過期資訊，下一個 Agent（無論它是 Claude、Codex 還是別的）會基於錯誤前提做決策。
 如果 docs/ 混亂或缺漏，接手的人（尤其是下游專案的同事）會浪費大量時間搞懂這套系統怎麼用。
@@ -443,6 +452,7 @@ HEAD 的口徑比 origin/main 的 raw 行數更接近真實——因為 HEAD 已
 這個 Skill 的價值就在於：**讓知識體系的每一層都跟得上程式碼的變化。**
 
 ## 核心概念：三類知識，三種受眾
+
 
 **必須先理解這件事，否則你只改 CLAUDE.md 就結束，把下游同事和其他 Agent 晾在那邊。**
 
@@ -462,6 +472,7 @@ docs/integration-guide.md 裡「下游怎麼接這套 flow」——前者是提�
 > 如果當前 Agent 沒有獨立的記憶系統，直接跳過這層，把功夫全花在 docs 和專案根 markdown 上。
 
 ## 執行流程
+
 
 ### 第一步：盤點現況（強制機械式列舉，不能跳過）
 
@@ -635,6 +646,7 @@ grep -rnE 'v[0-9]\\.[0-9]+\\.[0-9]+' <project>/docs/
 ```
 ## 同步完成
 
+
 ### 記憶變更
 - 更新：xxx（原因）
 - 新增：xxx
@@ -653,6 +665,7 @@ grep -rnE 'v[0-9]\\.[0-9]+\\.[0-9]+' <project>/docs/
 只列有實際變更的條目。沒改的不寫。
 
 ## Pattern OO（2026-07-07 初發現）：Skill_Index.md 格式從 link-style 變為 table-style——腐蝕圖譜 regex 全數過期
+
 
 **觀察**：2026-06-29 完整重建後，`docs/Skill_Index.md` 的 row 格式已從 pipe-bracket link 格式（`\| [name](../path/SKILL.md)`）改為**純文字 pipe table 格式**（`\| name \| path \| description \| api_key \|`）。
 
@@ -782,12 +795,14 @@ ls ~/Documents/Agent/skills/neat-freak/references/ 2>/dev/null
 
 ## 附：2026-05-21 session 新增參考
 
+
 - **[references/skill-index-2026-05-20-session.md](references/skill-index-2026-05-20-session.md)** — Skill_Index vs Skill_Category 兩套口徑差異的正確解讀
 - **[references/skill-index-script-bug.md](references/skill-index-script-bug.md)** — Pattern V regex 錯誤機制（.+ greedy 吃掉 SKILL.md 終止符）、驗證方法、Pattern J vs V 區分
 - **[references/skill-index-2026-05-19-session.md](references/skill-index-2026-05-19-session.md)** — Pattern V/W/X/Y from 2026-05-19 session
 - **[references/skill-index-2026-05-22-session.md](references/skill-index-2026-05-22-session.md)** — Pattern Z2 missing canonical reference 再現；restore 後 push，ALL CLEAN
 
 ## 參考資料
+
 
 - **[references/skill-index-corruption-patterns.md](references/skill-index-corruption-patterns.md)** — Skill_Index.md 三種常態腐敗
 
@@ -867,6 +882,7 @@ ls ~/Documents/Agent/skills/neat-freak/references/ 2>/dev/null
 
 ## Pattern W（2026-05-19）：驗證 drift 性質時的獨立計數原則
 
+
 **原則**：判斷一個 drift 到底是「index 真的錯了」還是「checker 的口徑錯了」，
 必須用**獨立於 checker 的方法**重新計數一次，不能只信 checker 的自我報告。
 
@@ -882,6 +898,7 @@ ls ~/Documents/Agent/skills/neat-freak/references/ 2>/dev/null
 - 修改 `skill-index-check.py` 的 regex 後，除了獨立 count 驗證口徑，還要跑一次**負向測試**（故意改壞一個值 → 確認它會報錯）
 
 ## 特殊情況
+
 
 **專案還沒有 README 或 CLAUDE.md/AGENTS.md**：判斷專案是不是到了「有可執行程式碼」的階段。
 是 → 建立。還在 vibe 階段 → 跳過，但在摘要裡提一句。
@@ -920,6 +937,7 @@ wikilink。落在 archive log、git log、Chroma DB 或歷史報告裡的字串�
 
 ## 參考資料
 
+
 - **[references/skill-index-corruption-patterns.md](references/skill-index-corruption-patterns.md)** — Skill_Index.md 三種常態腐敗（Dangling rows、Purpose cell `\\` 化、Header drift）與完整修復順序；取代舊的 mattpocock-corruption-patterns.md
 - **[references/skill-index-verification.md](references/skill-index-verification.md)** — 路徑解析基準與 drift 口徑交叉檢查（已整合進腐蝕圖譜，保留供參）
 - **[scripts/skill-index-check.py](scripts/skill-index-check.py)** — 單一命令完成口徑 drift、dangling、corruption 三項檢查
@@ -938,9 +956,11 @@ wikilink。落在 archive log、git log、Chroma DB 或歷史報告裡的字串�
 
 ## 附：2026-06-05 session 新增參考
 
+
 - **[references/skill-index-2026-06-05-session.md](references/skill-index-2026-06-05-session.md)** — Pattern II 新增（Readme.md UTF-8 mojibake corruption）；口徑 517 = header，口徑差 82 個 skills；branch 乾淨
 
 ## 附：2026-06-02 session 新增參考
+
 
 - **[references/skill-index-2026-06-05-session.md](references/skill-index-2026-06-05-session.md)** — Pattern II（Readme.md mojibake）；口徑 517=header，口徑差 82
 - **[references/skill-index-2026-06-02-session.md](references/skill-index-2026-06-02-session.md)** — Pi-AGENTS.md 路徑遷移；sync-check.py DRIFT 確診正當；Pattern HH
@@ -949,11 +969,13 @@ wikilink。落在 archive log、git log、Chroma DB 或歷史報告裡的字串�
 
 ## 附：2026-06-05 session 新增參考（本次）
 
+
 - **Pattern HH + FF 聯動修復**：root `AGENTS.md` 含 Windows 路徑（`C:\Users\hsi67063\...`）與 `AGENT/AGENTS.md` 含 `~/.codex/docs/STATUS_ALL.md` 為兩起獨立的 cross-document drift，同步修復後各自與 `docs/Pi-AGENTS.md` 口徑一致。
 - **Pattern CC false positive 確認**：`docs/Pi-AGENTS.md` 的 `~/Documents/Pigo_Obsidian` 為**正確路徑**，非過期；2026-06-01 已修復，Pattern CC 的 Path V 追蹤終結。
 - **`func.md` 非 orphan**：被根 `Readme.md` lines 24, 60, 103, 104 多處引用，是 active Function Registry，維護狀態良好。
 
 ## 附：2026-06-10 session 新增參考
+
 
 - **[references/skill-index-2026-06-10-session.md](references/skill-index-2026-06-10-session.md)** — 口徑 518 = header（+1 from 2026-06-05）；Pattern S/Z 三項 EXTRA 組合再確診為正當 origin 擴充；611 disk vs 518 indexed（落後 93 個 upstream 重構遺留）；workspace branch 與 origin 完全同步；口徑修復 commit 同次 session push（Pattern U）
 
@@ -961,25 +983,31 @@ wikilink。落在 archive log、git log、Chroma DB 或歷史報告裡的字串�
 
 ## 附：2026-06-29 session 新增參考
 
+
 - **[references/skill-index-2026-06-29-session.md](references/skill-index-2026-06-29-session.md)** — 完整重建 Skill_Index.md (520 → 605)；A2-改2 分類決策；max_concurrent_children=3 hard cap 踩坑；merge script column-header tolerance；Pattern II 確認生效
 
 ## 附：2026-06-30 session 新增參考
+
 
 - **[references/skill-index-false-clean-pattern.md](references/skill-index-false-clean-pattern.md)** — 更新：發現 `check_per_section_drift()` 有第二層 structural bug（dict key collision，導致所有 8 sections 全部 report actual=0）；獨立 Python count 確認口徑 605 = header = 全 8 sections 正確（並非真正的 drift）；更新驗證命令
 
 ## 附：2026-07-01 session 新增參考
 
+
 - **[references/skill-index-2026-07-01-session.md](references/skill-index-2026-07-01-session.md)** — 口徑 605 = header，口徑正確；Path drift 新範圍（`/home/pigo/文件/` 擴及 skill docs，不只 AGENTS.md）；Pattern S/Z drift 再次確診正當；4 項 EXTRA 全部 origin/main tracked content
 
 ## 附：2026-07-02 session 新增參考
+
 
 - **[references/skill-index-2026-07-02-session.md](references/skill-index-2026-07-02-session.md)** — Pattern JJ 新增（docs/Readme.md Primary Read Targets 雙反斜線路徑腐敗 `article-notes\` → 修復為 `article-notes/`）；口徑 605 = 606 actual，口徑正確；10 個 Skill 重複名稱為不同子目錄合法同名skill，非腐敗；sync-check DRIFT 4 項 EXTRA 全部 origin/main tracked content；**`patch` vs `execute_code` 多重匹配處理差異**（記憶 index.md 同一 row 出現 6 次，只有 execute_code 能處理）
 
 ## 附：2026-07-04 session 新增參考
 
+
 - **[references/skill-index-2026-07-04-session.md](references/skill-index-2026-07-04-session.md)** — 口徑 drift 再現（605 header vs 585 actual）；Root-level drift 14（header=64, actual=50）；Pattern MM 新增（subagent merge 後 header drift 系統性重現）；Readme.md 幽靈目錄修復；restore canonical frontmatter-corruption-bug.md
 
 ## 附：2026-07-07 session 新增參考
+
 
 - **[references/skill-index-2026-07-07-session.md](references/skill-index-2026-07-07-session.md)** — 口徑 603 = actual，口徑正確；三口徑 drift（Summary=606, Category=604, Section=603）；Pattern NN 新增（三層口徑可分層落後，需各自獨立驗證）；Pi-AGENTS.md openspec 條件式描述非陳屍；sync-check DRIFT 確診正當 upstream 擴充；canonical reference 同步（workspace→canonical）
 
@@ -987,17 +1015,21 @@ wikilink。落在 archive log、git log、Chroma DB 或歷史報告裡的字串�
 
 ## Pattern MM（2026-07-04 初發現）：Subagent Merge 後 header drift 系統性重現
 
+
 - **[references/skill-index-2026-07-08-session.md](references/skill-index-2026-07-08-session.md)** — 口徑 drift 只有 1（actual=595, 三口徑全 594）；三口徑獨立驗證 + execute_code 批次修復；`execute_code` f-string 反斜槓限制（Python 3.11+ 嚴格限制）；Pattern Z EXTRA 再次確診正當；restore missing canonical reference（skill-index-2026-07-07-session.md）
 
 ## 附：2026-07-09 session 新增參考
+
 
 - **[references/skill-index-2026-07-09-session.md](references/skill-index-2026-07-09-session.md)** — 口徑 plateau（3→3，policy mismatch，非腐敗）；Pattern PP 新增（vault frontmatter FAIL plateau，00-Inbox intake stub exemption gap）；4 檔修復（x-note-fxtwitter-troubleshoot、x-note-fallback-gaps、templates/index、歡迎）；status note 已寫入 00-Inbox/
 
 ## 附：2026-10-22 session 新增參考
 
+
 - **[references/skill-index-2026-10-22-session.md](references/skill-index-2026-10-22-session.md)** — 跨三層（canonical ~/.hermes/skills、Agent repo、vault）系統性 mojibake 腐蝕修復（60 檔）；Pattern II 擴充（ftfy badness 掃描為唯一可靠偵測手段、fix_encoding 而非 fix_text、逐行 ASCII 骨架比對）
 
 ## Pattern MM（2026-07-04 初發現）：Subagent Merge 後 header drift 系統性重現
+
 
 **觀察**：2026-06-29 完整重建後，本次（2026-07-04）和下一次（2026-07-04 即本次）都發現重建後的口徑 drift：
 - 2026-06-29 重建：header=605，actual=585（差 20），Root-level header=64 vs actual=50（差 14）
@@ -1027,6 +1059,7 @@ open('docs/Skill_Index.md', 'w').write(content)
 2. 獨立 Python 驗證是唯一可靠的 drift 檢測方式，script 的 `actual=0` 是已知虛假信號
 
 ## Pattern QQ（2026-10-23 第三 run 初發現）：Purpose cell 三型腐蝕 + checker 漏判單一反斜線
+
 
 **發現**：`skill-index-check.py` 回報 `✓ ALL CLEAN`，但 index 內實際有 14 個 row 的
 purpose cell 是 `\|`、57 個是佔位字串 `Agent workflow skill for <name>.`、1 個含字面量 `\n`。
@@ -1069,6 +1102,7 @@ def _split_row(line):
 [references/skill-index-2026-11-05-session.md](references/skill-index-2026-11-05-session.md)。
 
 ## Pattern RRR（2026-10-28 第十五 run 初發現）：Purpose cell 與 frontmatter 敘述「語意不同步」— checker 的結構性盲區
+
 
 **發現**：`skill-index-check.py` 回報 `✓ ALL CLEAN`，但 `Skill_Index.md` 有 **27 個 row 的 purpose cell
 與該 SKILL.md 的 frontmatter `description` 對不上**。兩類退化：
@@ -1122,9 +1156,11 @@ for name, path, purpose in rows:
 
 ## 附：2026-10-23 第三 run 新增參考
 
+
 - **[references/skill-index-2026-10-23c-session.md](references/skill-index-2026-10-23c-session.md)** — Pattern QQ 新增（Purpose cell 三型腐蝕：backslash / placeholder / literal-newline）；checker 漏判單一反斜線 bug 已修（`_split_row()` 用 `re.split(r'(?<!\\)\|')`）；70 個 degraded purpose cell 已從 frontmatter 修復
 
 ## Pattern RR（2026-10-23 第四 run 初發現）：Bulk rewrite 掉 frontmatter key 首字元
+
 
 **發現**：Vault working tree 有 2,672 檔未 commit 的批次修改（tag 小寫化 + quote 正規化 +
 wikilink 路徑更新），其中 **655 檔的 YAML frontmatter key 被掉了第一個字元**：
@@ -1162,9 +1198,11 @@ wikilink 路徑更新），其中 **655 檔的 YAML frontmatter key 被掉了第
 
 ## 附：2026-10-23 第四 run 新增參考
 
+
 - **[references/skill-index-2026-10-23d-session.md](references/skill-index-2026-10-23d-session.md)** — Pattern RR 新增（bulk rewrite 掉 frontmatter key 首字元，655 檔已修復）；LLM-Wiki-Index.md merge conflict 處置（root-relative vs file-relative，以主流慣例為準）；Vault 1,024 檔既有 YAML invalid 問題記錄待處理
 
 ## Pattern SS（2026-10-23 第五 run 初發現）：批次改寫用文字模式會吃掉 CRLF 行尾
+
 
 **觀察**：對 Vault 10 檔 x-note 做 regex 批次改寫（`[[待補充]]` → `待補充`）後，
 `git diff --stat` 顯示**每檔 142–224 行全變**，而非預期的 1 行。
@@ -1201,6 +1239,7 @@ for f in files:
 
 ## Pattern TT（2026-10-23 第五 run 初發現）：wikilink checker 的 basename 比對 bug — 假斷鏈 22,418
 
+
 **觀察**：`check_wikilinks.py` 回報 **22,418 個斷鏈目標**，
 包含 `[[AI agents]]`、`[[Claude Code]]`、`[[OpenAI]]` 等**確實存在**的筆記。
 
@@ -1231,6 +1270,7 @@ for f in files:
 
 ## Pattern UU（2026-10-23 第五 run 初發現）：repo 根 scripts/ 與 skill 內 scripts/ 重複實作
 
+
 **發現**：`~/Documents/Agent/scripts/check_wikilinks.py` 與
 `~/Documents/Agent/skills/x-agent/scripts/check_wikilinks.py` 是同名不同實作，
 兩者都被 git 追蹤，且 grep 不到任何文件引用——只能靠人肉記憶知道該跑哪個。
@@ -1245,13 +1285,16 @@ for f in files:
 
 ## 附：2026-10-23 第五 run 新增參考
 
+
 - **[references/skill-index-2026-10-23e-session.md](references/skill-index-2026-10-23e-session.md)** — Pattern SS 新增（文字模式批次改寫吃掉 CRLF 行尾，890→10 diff）；Pattern TT 新增（wikilink checker basename 比對 bug，假斷鏈 22,418→17,288）；Pattern UU 新增（repo 根 scripts/ 重複實作改 wrapper）；upstream force-push sanitized 版本的 merge conflict 判斷準則（採 theirs）；Vault 剩餘 17,264 條真實斷鏈待裁決
 
 ## 附：2026-10-24 第七 run 新增參考
 
+
 - **[references/skill-index-2026-10-24a-session.md](references/skill-index-2026-10-24a-session.md)** — Pattern WW 新增（origin/main 與 local 的 88/88 分歧其實是 upstream sanitized rewrite，判定準則：訊息相同 + tree 不同 → 衝突採 theirs，不可 reset）；Pattern XX 新增（upstream 的 security fix 只存在於 remote，本地 merge 後才補上；本地所有 commit 的 tree 都含硬編碼 key → 絕不可 force-push）；Pattern YY 新增（sanitize 移除「本機絕對路徑」時會讓 sanitized 版在來源機以外不可用，補回 `os.path.expanduser()` 相對路徑）；Pattern ZZ 新增（程式讀 `.env` 但 `.gitignore` 未忽略 `.env`）；Vault 423 檔 `<think>` 殘留機械式清理完成（YAML/mojibake/frontmatter 全部 0 regression）
 
 ## 附：2026-10-24 第八 run 新增參考
+
 
 - **[references/skill-index-2026-10-24b-session.md](references/skill-index-2026-10-24b-session.md)** — Pattern AAA 新增（雙軌差距同時出現在「檔案」與「索引行」兩層：`sync-check.py` 只比檔案存在性，`SKILL.md` 內容需獨立 diff；restore 時必須兩層一起做，否則 workspace 出現 dead link）；Pattern AAAA 新增（Agent repo ahead N commits 不一定是待清理積壓——若 local-only commits 的 tree 含 live API key，即使 fast-forward 也**不可 push**；取 key 必須 `grep -m1` + 去引號，否則 `.env` 兩行串接成 251 字元雜訊使 `-S` 搜尋失真）
 
@@ -1259,13 +1302,16 @@ for f in files:
 - **[references/skill-index-2026-10-24e-session.md](references/skill-index-2026-10-24e-session.md)** — Pattern GGG 新增（口徑 count regex 只認小寫開頭的 row，10 個大寫開頭的 skill 被漏算：749 vs 759）；Pattern HHH 新增（canonical skill 內 macOS 絕對路徑在 Linux 機器上失效，改用 ~ + os.path.expanduser()）；Vault 落後 10 commits 已 pull 同步；直接反應其實施檔案選成 UTF-8
 ## 附：2026-10-24 第十 run 新增參考
 
+
 - **[references/skill-index-2026-10-24d-session.md](references/skill-index-2026-10-24d-session.md)** — Pattern EEE 新增（dangling **tree** 可用 `git reflog expire --expire=now --all && git gc --prune=now` 完全清除，不需要 `--aggressive`；過去多次記為「無害殘留」是錯過，`git fsck --full` 驗證須完全無輸出）；附帶修正 live key 傳播範圍的過度概括（只有 3 個 ancestor commit 含 key，HEAD tree 不含，量詞須用實測數字）
 
 ## 附：2026-10-24 第九 run 新增參考
 
+
 - **[references/skill-index-2026-10-24c-session.md](references/skill-index-2026-10-24c-session.md)** — Pattern BBB 新增（skill 名稱在「同名但內容分歧」時會被 loader 判定 ambiguous 並在 cron 預載入時被 skip，`provably_same_skill()` 需所有候選 sha256 完全相同；`~/.hermes/skills/` 內部的 category 雙軌不在 `sync-check.py` 覆蓋範圍，必須以 `resolve_skill_catalog()` 掃描）；Pattern CCC 新增（`git fsck --unreachable` 的「無法取得」是 dangling tree 的子物件已被 gc 的正常後果，非 repo 損毀；判定要用 `git fsck` exit code + `cat-file` 交叉驗證）；Pattern DDD 新增（scratch 目錄裡的 linked worktree 持有過期實驗分支，比對「獨有檔案」必須用 blob hash 而非路徑 basename，否則把「改寫前舊版」誤判為資料遺失）
 
 ## Pattern EEE（2026-10-24 初發現）：dangling tree 可以清掉——過去多次記為「無害殘留」是錯過
+
 
 **觀察**：2026-10-24a/b/c 三次 session 都把 Vault 的 4 個 dangling **tree** 記為
 「無害殘留，不處理」。本次實測發現**可以完全清掉**：
@@ -1294,6 +1340,7 @@ repack（數分鐘、大量 I/O）。日常 housekeeping 用 `reflog expire + gc
 
 ## Pattern FFF（2026-10-24 初發現）：安全斷言的量詞必須用實測數字，不可過度概括
 
+
 **觀察**：2026-10-24b 寫入 P0-core.md 的斷言是「89 個 local-only commits **全部**含
 硬編碼 live API key」。本次逐 commit 掃描（`git grep -l -F <key> <commit>` 跑遍全部 92 個
 ahead commit）後的**實際**結果是：
@@ -1313,6 +1360,7 @@ ahead commit）後的**實際**結果是：
 3. remote 端用 `git ls-remote --refs origin` 列出全部 refs 逐個掃描，不只掃 main
 
 ## Pattern GGG（2026-10-24 第十一 run 初發現）：口徑 count regex 只認小寫開頭的 row — 大寫開頭的 skill 全部被漏算
+
 
 **觀察**：`skill-index-check.py` 回報 `✓ ALL CLEAN`（759 = header = 8 sections），
 但用 SKILL.md 自己記載的「三口徑驗證命令」獨立重跑，卻得到 **749 actual**，
@@ -1351,6 +1399,7 @@ ahead commit）後的**實際**結果是：
    先檢查是不是「少數大寫開頭的 row 被漏算」而不是 index 真的 drift
 
 ## Pattern IIII（2026-10-24 第十二 run 初發現）：量詞要分「引入點」與「繼承點」——同一個 key 有兩個不同的數字
+
 
 **觀察**：記憶裡寫「確認含 key 的 3 個 commit」。實測發現這句話**兩個數字都對，但用途不同**，
 不區分會導致錯誤的清理範圍估算。
@@ -1402,6 +1451,7 @@ ahead commit）後的**實際**結果是：
 
 ## Pattern JJJ（2026-10-24 第十二 run 初發現）：backup script 的自我參照競態——`cp -r` 複製正在被寫入的目錄
 
+
 **觀察**：Hermes Backup cron 某日輸出出現 `[WARN] 複製失敗: ~/.hermes/cron`，
 但同一行又印「備份成功」——矛盾訊號。
 
@@ -1430,6 +1480,7 @@ if [ ${PIPESTATUS[0]} -ne 0 ]; then
 
 ## Pattern KKK（2026-10-24 第十二 run 確認）：Pattern EEE（dangling tree 可清）跨 repo 通用
 
+
 **觀察**：Agent repo `git fsck --full` 回報 3 個 dangling tree（每個 ~40,000 entry）。
 
 **處置**（與 Vault 完全相同）：
@@ -1447,19 +1498,23 @@ Phase 1/3 報 dangling tree 時應直接實際清理並用 `git fsck --full` 驗
 
 ## 附：2026-10-24 第十二 run 新增參考
 
+
 - **[references/skill-index-2026-10-24f-session.md](references/skill-index-2026-10-24f-session.md)** — Pattern IIII 新增（量詞分「引入點」3 vs「繼承點」88；`git grep -E` 重複 `-E` 靜默回傳 0 命中的坑）；Pattern JJJ 新增（backup script 自我參照競態，`cp -r` → `tar` pipe 修復，132/132 全收錄）；Pattern KKK 新增（dangling tree 可清跨 repo 通用，Agent repo 3 個全清）；repo visibility = PRIVATE 確認
 
 ## 附：2026-10-24 第十三 run 新增參考
 
+
 - **[references/skill-index-2026-10-24g-session.md](references/skill-index-2026-10-24g-session.md)** — Pattern MMM 新增（自我修復 loop 只 patch 非 canonical 路徑＝patch 進黑洞；loader 以 `skill_candidate_rank` 淺路徑勝出，「較新」不等於「會被載入」）；Pattern NNN 新增（文件記載的驗證命令必須實際執行過——header regex `\*\*` 抓不到實際的 `***759***` 三星號格式，script 是對的文件是錯的；口徑 count 漏 `'SKILL.md' in l` 造成假 drift 9）；8 檔 17 處殘留 macOS/舊主機絕對路徑修正（含巢狀引號無效 Python 陷阱）；repo 根 `neat-freak/SKILL.md` 確認為正當 sync copy 並同步
 
 ## 附：2026-10-27 run 新增參考
+
 
 - **[references/skill-index-2026-10-27-session.md](references/skill-index-2026-10-27-session.md)** — Pattern OOO-2 新增（SKILL.md **根本沒有** frontmatter fence，`parse_frontmatter` 回傳 `({}, body)` 不拋例外 → 靜默降級而非載入失敗；通用 YAML 掃描報 `list index out of range`）；Pattern LL-2 新增（concurrent cron job 留下**未完成的 rebase**，診斷要看 `.git/rebase-merge/{done,git-rebase-todo,stopped-sha,onto,orig-head}`，append 衝突要合併保留兩側）；Pattern FFF-2 新增（安全規則的結論會過期——理由失效時禁令也要跟著失效；live key 已在 origin/main 歷史 → 有效緩解是旋轉 key，不是 git rewrite）；Pattern QQQ-2 新增（index 漏列來自 weekly update job，`skill-index-check.py` 只驗 index 內部一致性不做磁碟↔index 雙向比對 → 必須獨立做雙向比對）
 
 - **[references/skill-index-2026-10-27b-session.md](references/skill-index-2026-10-27b-session.md)** — **Phase 2 / Phase 3 的「事實來源」方向規則寫反了**：SKILL.md 原本寫死「canonical 為準、單向同步到 workspace」，但 2026-10-27 實測 canonical 與 workspace **輪流出現領先者**（本次 workspace 領先：P0 記憶 6,503 B vs 5,424 B、SKILL.md 2,083 行 vs 1,992 行，`diff | grep -c '^<'` = 0 → workspace 為嚴格超集）→ 照原規則會回退 2026-10-27 的安全修正並刪掉 4 個 Pattern。**新規則：方向由 mtime + 內容 superset 實測決定**（`'<'` = 0 → workspace→canonical；兩側皆 > 0 → 停止覆寫、回報交接）。附帶解掉每小時健康度 job `33f50df6ac6b` 長期紅燈（`sync-check.py` 的 EXTRA 有兩義性：污染 vs workspace 領先，補齊 canonical 後轉 exit 0）。另記：Agent repo `.git` 已 868M，日常 dangling 清理**只用 `reflog expire --expire=now --all` + `git gc --prune=now`**（`--aggressive` 只留給一次性發布場景）
 
 ## Pattern SSS（2026-10-28 第十六 run 初發現）：canonical 樹的同名 skill 讓 `skill_view` 完全無法解析
+
 
 **觀察**：`sync-check.py`、`skill-index-check.py`、frontmatter 掃描全部綠，
 但 `skill_view(name='weather')` 回傳 `{"success": false, "error": "Ambiguous skill name..."}`。
@@ -1502,6 +1557,7 @@ canonical 樹 `~/.hermes/skills/` 有 **151 個 name 對應多個目錄**。
 
 ## 附：2026-10-28 run 新增參考
 
+
 - **[references/skill-index-2026-10-28d-session.md](references/skill-index-2026-10-28d-session.md)** — Pattern SSS 新增（canonical 樹 151 個同名 skill 造成 `skill_view` ambiguity；比對必須涵蓋全部檔案不能只比 SKILL.md；78 個 byte-identical 重複已刪、6 個 union 合併、88 個留待裁決；canonical 樹無 git → 刪前必備份）
 - **[references/skill-name-collision-false-positive.md](references/skill-name-collision-false-positive.md)** — **跨樹比對的 key 必須是「相對路徑」，絕對不能用 frontmatter `name`**：canonical 技能樹是多軌並存（`weather` 同時存在 `weather/`、`weather/weather/`、`productivity/weather/`），name-based 比對會把不同目錄樹的同名 skill 配成一對並誤覆寫（本次污染 7 個 canonical 檔案，從 backup tarball 還原）。**且 canonical 樹沒有 git** → 覆寫後唯一還原路徑是 `~/Documents/Backup/hermes/` 的 tarball，覆寫前必須先確認備份涵蓋該檔
 - **[references/skill-index-2026-10-28-session.md](references/skill-index-2026-10-28-session.md)** — 五 Phase 全綠（Vault audit report commit+push、memory 三檔 byte-identical、三項 checker 全綠、cron output 全 < 500、backup 排程今日已跑）；記錄 name-based 比對事故與回滾流程；`.gitignore` 含 `12-Meta/reports/` 但檔案已被追蹤 → `git add -f` 必要
@@ -1509,9 +1565,11 @@ canonical 樹 `~/.hermes/skills/` 有 **151 個 name 對應多個目錄**。
 
 ## 附：2026-10-28 第十八 run 新增參考
 
+
 - **[references/skill-index-2026-10-28e-session.md](references/skill-index-2026-10-28e-session.md)** — Pattern TTT 新增（canonical ↔ workspace 31 個內容分歧檔案，**mtime 不是可靠的同步方向指標**——本次 5 檔方向相反；可靠判定是 superset 測試：canonical 每個非空行都出現在 workspace → workspace 為嚴格超集 → 可安全單向同步；雙向都有獨有內容 → 真分歧需人工裁決。本次僅 2 檔可機械同步，29 檔留待裁決；`Readme.md` 類差異是「Codex 自動生成目錄說明 vs skill 自身說明」用途不同，**不是 drift**，硬同步會破壞語意；`x-note/config_loader.py` 差異是 Windows vs Ubuntu 平台遷移，兩邊都對，不可合併）
 
 ## Pattern TTT（2026-10-28 第十八 run 初發現）：內容分歧的同步方向由「superset 測試」決定，不是 mtime
+
 
 ### 觀察
 
@@ -1546,6 +1604,7 @@ canonical 樹**沒有 git** → 覆寫不可逆（P0 硬規則 1）：
 3. 平台遷移（Windows↔Ubuntu）造成的差異是「兩邊都對」，不是版本落後
 
 ## Pattern WWW（2026-10-29 第二十 run 新發現）：backup script 遺漏所有 `.env` 憑證檔 — 備份範圍要從「憑證實際存放位置」反推
+
 
 **觀察**：`~/.hermes/scripts/hermes-backup.sh` 的 `ITEMS` 陣列備份了 `config.yaml`、`auth.json`、
 `credentials/`，但**沒有備份任何 `.env`**。而 `config.yaml` 裡 provider 宣告 `key_env: MINIMAX_API_KEY`
@@ -1601,9 +1660,11 @@ done
 
 ## 附：2026-10-29 第二十 run 新增參考
 
+
 - **[references/skill-index-2026-10-29b-session.md](references/skill-index-2026-10-29b-session.md)** — Pattern WWW 新增（backup script 遺漏全部三個 `.env` 憑證檔；tar 平鋪 basename 導致同名 `.env` 互相覆蓋 → 需 `EXTRA_ITEMS` 保留相對路徑）；repo 根 `neat-freak/SKILL.md` **第二次**因 `sync-check.py` 不涵蓋 repo 根副本而落後 canonical（superset 測試判定 canonical 為嚴格超集 → 單向同步安全）；canonical 樹同名群組 SAFE-to-delete = **0**（Pattern VVV 復現：可安全刪數很小是常態）；29 檔 canonical↔workspace 真分歧狀態未變（平台遷移 / 用途不同，非 drift）
 
 ## Pattern UUU（2026-10-29 第十九 run 初發現）：工作樹批次改寫要先量測「修復 vs 污染」再 commit
+
 
 **觀察**：Vault working tree 有 60 檔 uncommitted 修改。照 Phase 1 指示直接 `git add -A` + commit，
 就是**未經驗證就接受上游的批次改寫**——這正是 Pattern RR（批次改寫掉 frontmatter key 首字元）的入口。
@@ -1632,6 +1693,7 @@ quote-fixer 的修復成果，可安全 commit。
 
 ## Pattern VVV（2026-10-29 第十九 run 初發現）：canonical 樹同名重複——「只有 1 個可安全刪」是常態
 
+
 **觀察**：canonical 樹（`~/.hermes/skills/`，排除 `.archive/` 與巢狀 `.hermes/skills/`）有
 **803 個 name、93 個 name 對應多個目錄**。套用 Pattern SSS 三條件安全刪除檢查後：
 
@@ -1656,17 +1718,21 @@ quote-fixer 的修復成果，可安全 commit。
 
 ## 附：2026-10-29 第二十一 run 新增參考
 
+
 - **[references/skill-index-2026-10-29c-session.md](references/skill-index-2026-10-29c-session.md)** — Pattern XXX 新增（checker 只驗「被驗的那幾項」：Summary 分解 subtotal 不在覆蓋範圍，32+193+534=759≠760）；Pattern YYY 新增（跨文件口徑矛盾無標明：Skill_Category 581 是 dated snapshot，live census 是 Skill_Index 的 760）；Pattern ZZZ 新增（heading-based 區塊切片沒排除 code fence 內 heading → 刪掉 1455 行，已從 workspace copy 還原）；checker 加 check [6] API-key breakdown、[7] Skill_Category table self-consistency（皆以負向測試驗證）
 
 ## 附：2026-10-29 第十九 run 新增參考
+
 
 - **[references/skill-index-2026-10-29-session.md](references/skill-index-2026-10-29-session.md)** — Pattern UUU 新增（**工作樹批次改寫要先量測「修復 vs 污染」再 commit**：60 檔 HEAD 全部 YAML invalid → worktree 全部 valid、0 regression → 判定為上游 quote-fixer 成果才可 commit）；Pattern VVV 新增（canonical 樹 93 個同名群組，套用三條件安全刪除後**只有 1 個可安全刪**，其餘多為「兩邊都對」的並行版本——巢狀自我複本 `X/X`、category 化 richer 副本 `productivity/pdf`（21 unique 檔）、上游 bundle vs 本地 fork；**可安全刪除數很小是常態**，算出 90+ 先懷疑比對邏輯只比了 SKILL.md）
 
 ## 附：2026-10-26 run 新增參考
 
+
 - **[references/skill-index-2026-10-26-session.md](references/skill-index-2026-10-26-session.md)** — Pattern OOO 新增（YAML frontmatter 內混入 Markdown 指令 → Hermes loader 整個跳過該 skill；13 檔 canonical + 5 檔 workspace；必須用 `agent.skill_utils.parse_frontmatter` / `agent.skill_commands.scan_skill_commands` 驗證，通用 YAML 解析通過不等於能被載入）；Pattern PPP 新增（canonical 與 workspace 是兩份獨立內容，frontmatter 損壞各修各的；批次改寫 frontmatter 一律用 `bytes.replace()` 精確取代，**不要用「切出→修→拼回」重建**，會吃掉 fence 後的空行）；Pattern QQQ 新增（磁碟 1,209 vs index 759 的差額 = 414 個 `*_revived` 歷史復原 + 36 個 `*.bak`/fixtures → 759 才是正確口徑，不是 drift）；`ftfy badness > 0` 對中英混排標點是假陽性，判斷真 mojibake 必須用 `fix_encoding()`（`fix_text()` 會做全形標點轉換，那是副作用）
 
 ## Pattern OOO（2026-10-26 初發現）：YAML frontmatter 內混入 Markdown 指令 → Hermes loader 整個跳過該 skill
+
 
 **觀察**：canonical `~/.hermes/skills/` 有 13 個 `SKILL.md` 的 YAML frontmatter 無效。
 被塞在 `---` fence **之間**的 `**重要：所有輸出內容必須使用繁體中文。**`
@@ -1721,6 +1787,7 @@ Hermes loader fallback：`name = frontmatter.get('name', skill_md.parent.name)` 
 
 ## Pattern PPP（2026-10-26 初發現）：canonical 與 workspace 各有各的 frontmatter 損壞 — 兩邊都要掃
 
+
 **觀察**：修完 canonical 13 檔後，掃 workspace（1,209 檔）又發現 **5 檔**獨有的無效
 frontmatter（`learning-recap-to-x` ×2 巢狀 key 縮排、`hv-analysis` list 缺 `- ` marker、
 `xiaocui-skill` 引號內尾隨散文、`guizang-material-illustration_revived` 未加引號含 `: `），
@@ -1736,6 +1803,7 @@ canonical 沒這問題。
 其他位元組完全不動，diff 最小。
 
 ## Pattern QQQ（2026-10-26 實測確認）：「磁碟比 index 多」不自動等於 drift — 先分類差額
+
 
 本次獨立掃描：磁碟 1,209 / index 759，差額 450 = **414 個 `*_revived/`**（上游 sync 復原的
 歷史版 skill，canonical 樹完全沒有 `_revived` 目錄）+ **36 個 `gstack.v1.1.0.bak/` 與
@@ -1763,6 +1831,7 @@ assert listed == disk   # 少一筆或多一筆都要抓
 修復順序（Pattern NN）：補 row → per-section header → Summary → Category Map。
 
 ## Pattern MMM（2026-10-24 第十三 run 初發現）：自我修復 loop 只 patch 非 canonical 路徑＝patch 進黑洞
+
 
 **觀察**：`~/.hermes/skills/` 下存在兩個 `neat-freak`：
 
@@ -1795,6 +1864,7 @@ rank 較淺者勝出 → canonical 勝出 → **「較新的內容」實際沒�
 3. 自我修復 loop 若 patch 了非 canonical 路徑，等於 patch 進黑洞
 
 ## Pattern NNN（2026-10-24 第十三 run 初發現）：文件記載的驗證命令必須「實際執行過」——regex 看起來對 ≠ 跑得出來
+
 
 **觀察**：SKILL.md 與 4 份 live reference 記載的 header 驗證 regex 是：
 
@@ -1833,6 +1903,7 @@ canonical `scripts/skill-index-check.py` 早就是對的（第 80 行用 `\*{2,3
 
 ## Pattern LLL（2026-10-24 第十二 run 初發現）：文件描述的是一套「合理但從未實作」的流程——比「過期」更隱蔽的腐敗
 
+
 **觀察**：`references/hermes-backup-protocol.md` 描述的備份系統與磁碟實況**完全不同**：
 
 | 項目 | 文件寫的 | 實際 |
@@ -1854,6 +1925,7 @@ canonical `scripts/skill-index-check.py` 早就是對的（第 80 行用 `\*{2,3
 3. `cd <dir> && git status` 這類假設該目錄是 repo 的指令，先驗證 `.git` 存在
 
 ## Pattern HHH（2026-10-24 第十一 run 初發現）：SKILL.md / references 內 macOS 絕對路徑 `/Users/pigo` 在 Linux 機器上全部失效
+
 
 **觀察**：canonical `~/.hermes/skills/neat-freak/` 的 SKILL.md 與多個 references
 仍寫著 `/Users/pigo/Documents/Agent/...`。這台機器是 Linux（`/home/x`），
@@ -1878,6 +1950,7 @@ canonical `scripts/skill-index-check.py` 早就是對的（第 80 行用 `\*{2,3
 
 ## Pattern PP（2026-07-09 初發現）：Vault frontmatter FAIL plateau — 00-Inbox intake stub policy gap
 
+
 **觀察**：2026-07-09 cron job — 3 turns of fixing reduced FAIL count from 3 to 3（沒有改善）。剩餘的 FAIL 全是 `00-Inbox/` 的 intake stubs。
 
 **根因**：`verify-vault-ingest.py` 對所有檔案強制執行完整 frontmatter，但 vault 自己的 intake workflow（`00-Inbox/`）故意建立不帶 source_url / status / classification_path 的檔案。Verifier 從未設定 exempt inbox 檔案。
@@ -1895,6 +1968,7 @@ canonical `scripts/skill-index-check.py` 早就是對的（第 80 行用 `\*{2,3
 詳見 [references/skill-index-2026-07-09-session.md](references/skill-index-2026-07-09-session.md)。
 
 ## Pattern LL（2026-07-03 初發現）：Concurrent cron race 導致雙重 competing commits
+
 
 ### Pattern LL-2（2026-10-27 實測）：concurrent cron job 留下**未完成的 rebase**——不是未完成的 merge
 
@@ -1940,7 +2014,9 @@ fi
 
 ## Pattern KK（2026-07-02 初發現）：`patch` 與 `execute_code` 對「唯一性不足的多重匹配」的處理差異
 
+
 ## Pattern KK（2026-07-02 初發現）：`patch` 與 `execute_code` 對「唯一性不足的多重匹配」的處理差異
+
 
 **觀察**：`memory/index.md` 的 session 記錄 table 中，同日期有多個檔案（如 `2026-06-05-0004.md` 和 `2026-06-05-0404.md`）時，嘗試修正其中一個 row 的時間戳會被 `patch` 阻擋：`Found 6 matches for old_string`。
 
@@ -1961,6 +2037,7 @@ if old in content:
 **預防**：當需要修改的 row 是「看起來相同但位置不同」的 table row 時，優先用 `execute_code` 而非 `patch`。若已知 row 內有足夠 unique substring 可以區分，給 `patch` 提供更多 surrounding context 也能解決。
 
 ## Pattern II（2026-06-29 更新）：完整重建的觸發條件與分類決策 A2-改2
+
 
 **觸發**：當 Pattern EE 達到嚴重程度（>50% row 結構腐敗，dangling + unlisted 合計 >1000），incremental 修復已不可行，必須**完整重建**。
 
@@ -1998,6 +2075,7 @@ if old in content:
 **Pigo 數字估計常偏低**：他說「134 個落後」，實測 484 dangling + 584 unlisted = 1068 落差。**永遠先驗證再動作**。
 
 ## Pattern HH（2026-06-02 初發現）：Pi-AGENTS.md 與根 AGENTS.md 的 path drift
+
 
 **觀察**：`docs/Pi-AGENTS.md`（Pi 全域指令）含過期 Windows 路徑，而根目錄 `AGENTS.md` 已為正確 macOS 路徑。兩層來自同一 repo 但各自維護，之間沒有自動同步。
 
@@ -2044,6 +2122,7 @@ sed -i '' 's|/home/pigo/文件/Agent|~/Documents/Agent|g' \
 
 ## Pattern FF（2026-05-31 初發現）：Subdirectory AGENTS.md 規範漂移
 
+
 **觀察**：`Agent/AGENTS.md` 的 Requirement #5 仍要求寫入 `STATUS_*.md`，但根目錄 `AGENTS.md` 已改為 `STATUS_ALL.md`。兩份文件存在於同一 repo 但規範不同步。
 
 **為什麼舊檢查找不到**：
@@ -2064,6 +2143,7 @@ sed -i '' 's|/home/pigo/文件/Agent|~/Documents/Agent|g' \
 **預防**：每次修改根目錄 `AGENTS.md` 的規範後，立即用上述指令檢查所有 subdirectory copy 是否需要同步。
 
 ## Skill Library Maintenance（Skill_Index.md 專用）
+
 
 當需要審計、診斷或重建 Agent repo 的 `Skill_Index.md` 時使用本流程。觸發條件包括：`clean up Agent index`、`rebuild skill index`、`fix Skill_Index.md`、`skill index broken`、`regenerate index`、`audit skills`。
 
@@ -2137,6 +2217,7 @@ git status --short
 
 ## Pattern JJ（2026-07-04 初發現）：Readme.md Primary Read Targets 雙重腐敗——雙反斜線 + 幽靈目錄
 
+
 **觀察**：`Agent/Readme.md` 的 `Primary Read Targets` 含 8 個 DOS-style trailing backslash 路徑（`.agents\`、`.baoyu-skills\`、`.github\`、`.system\`、`AGENT\`、`archive\`、`browser-use-lab\`、`docs\`），且列出 5 個**磁碟上不存在的目錄**（`browser-use-lab`、`document-skills`、`macm1bot-migration-pack`、`pptx-posters`、`scripts`）。
 
 **腐敗機制**：這是同一來源的兩種不同症狀：
@@ -2204,6 +2285,7 @@ open('Readme.md', 'w').write('\n'.join(new_lines))
 
 ## Pattern GG（2026-05-31 初發現）：Readme.md Primary Read Targets 包含已封存備份檔
 
+
 **觀察**：`Agent/Readme.md` 的 `Primary Read Targets` 包含 `AGENTS_2026-05-02.md`，但這是含日期後綴的已封存備份檔（Pattern DD），不應作為主動閱讀目標。
 
 **修復**：
@@ -2213,6 +2295,7 @@ open('Readme.md', 'w').write('\n'.join(new_lines))
 **預防**：每次發現 dated backup 檔案時，同時檢查相關 Readme.md 是否將其列為 active reference。
 
 ## Pattern DD（2026-05-30 初發現）：Dated backup files in AGENT/ subdirectory — 不修改已封存的歷史備份
+
 
 **觀察**：在 `~/Documents/Agent/AGENT/` 子目錄下發現含日期後綴的備份檔：
 - `AGENTS_2026-05-02.md`（387 行，含過期路徑 `~/Documents/Obsidian`）
@@ -2238,6 +2321,7 @@ ls AGENT/*.md
 **注意**：`AGENTS_2026-05-02.md` 被 `AGENT/Readme.md` 引用——若需要刪除備份檔，需同步移除 Readme.md 中的 reference，否則留「未處理」待人工裁決。
 
 ## Pattern CC（2026-05-29 初發現）：路徑參照衝突——cross-document path inconsistency
+
 
 ### Script 驗證工具
 
@@ -2273,6 +2357,7 @@ print(f'Header: {m.group(1) if m else \"not found\"}')
 **長期修復方向**：`skill-index-check.py` 的 `check_header_drift()` 函式需要一次全函式重構，把口徑計數與 drift 檢查解耦，詳見 `references/skill-index-script-bugs-2026-05-22.md`。
 
 ## Pattern NN（2026-07-07 初發現）：三口徑各自 drift——Summary / Category Map / Section Header 可以分層落後
+
 
 **觀察**：本次（2026-07-07）發現三層數字各自落後於 actual rows：
 - Summary header: **606**（落後 actual=603，差 3）
@@ -2342,6 +2427,7 @@ print(f'All sections OK: {all_ok}')
 
 ## Pattern XXX（2026-10-29 第二十一 run 初發現）：checker 只驗「被驗的那幾項」——Summary 分解 subtotal 不在覆蓋範圍
 
+
 **發現**：`skill-index-check.py` 回報 `✓ ALL CLEAN`，但 `docs/Skill_Index.md` 的 Summary 段落
 宣稱 API key 需求分布為 `32 需要 / 193 可能需要 / 534 不需要`，
 **32 + 193 + 534 = 759 ≠ 760**（Active Skills 實際為 760）。
@@ -2368,6 +2454,7 @@ print(f'All sections OK: {all_ok}')
 3. checker 的「✓ ALL CLEAN」只代表**它驗的那幾項**一致，不代表文件整體自洽（Pattern YYY）
 
 ## Pattern YYY（2026-10-29 第二十一 run 初發現）：跨文件引用同一個計數 — 兩份文件各自「對」但合起來矛盾
+
 
 **發現**：`docs/Skill_Category.md` 的 14 類功能分類表合計 **581**，
 而 `docs/Skill_Index.md` 的 Active Skills 是 **760**。兩者相差 179。
@@ -2399,6 +2486,7 @@ print(f'All sections OK: {all_ok}')
 3. 兩份文件的口徑差異要寫在**被引用次數少的那一份**上（通常是舊的那份）
 
 ## Pattern ZZZ（2026-10-29 第二十一 run 初發現）：headings 位於 code fence 內時，heading-based 區塊切片會誤刪內容
+
 
 **發現**：整理 `SKILL.md` 的重複 heading 時，用「找下一個 heading 當作區塊結尾」的
 helper 切片。該 helper **沒有排除 code fence 內的 heading** ——
@@ -2451,6 +2539,7 @@ def endof(lines, s):
 
 ## Pattern XXXX（2026-10-29 第二十二 run 初發現）：checker 的覆蓋範圍是它「以為」的範圍——repo-root 副本第三次落後
 
+
 **觀察**：`~/Documents/Agent/neat-freak/SKILL.md`（**repo 根的第三份副本**）再次落後 canonical
 （2,336 行 vs 2,435 行）。前兩次（2026-10-27、2026-10-29b）都是**手動 `cp` 修好**，
 沒有人去修導致它反覆落後的根因 → 同一個坑第三次踩。
@@ -2490,6 +2579,7 @@ copy B       ~/Documents/Agent/neat-freak/SKILL.md         ← 沒有任何檢�
 
 ## Pattern NNN-2（2026-10-29 第二十三 run）：批次修路徑注入 `fos.` typo——reference 內的 Python 片段也要 `ast.parse()`
 
+
 **觀察**：canonical `references/openclaw-exec-allowlist-fix.md` 第 77–78 行是
 `fos.path.expanduser('~/.nvm/.../bin/{runtime}')`——`fos` 未定義（typo）＋字串缺
 `f` prefix（`{runtime}` 不會展開）。這是某個 10-29 run 做 Pattern HHH 修復
@@ -2511,14 +2601,17 @@ copy B       ~/Documents/Agent/neat-freak/SKILL.md         ← 沒有任何檢�
 
 ## 附：2026-10-29 第二十二 run 新增參考
 
+
 - **[references/skill-index-2026-10-29d-session.md](references/skill-index-2026-10-29d-session.md)** — Pattern XXXX 新增（repo-root 副本第三次落後，根因是 `sync-check.py` 覆蓋範圍不含該路徑且從不比較內容；已實作 content-consistency + repo-root 兩項檢查並以負向測試證明有效）；Vault 914 檔 tag 去重（HEAD/worktree YAML invalid 皆 0 → 判定為修復成果後才 commit）；Phase 1–5 全綠
 
 
 ## 附：2026-11-02 run 新增參考
 
+
 - **[references/skill-index-2026-11-02-session.md](references/skill-index-2026-11-02-session.md)** — 五 Phase 全綠；canonical 樹 5 個 `__pycache__` 清理；canonical↔workspace 真分歧 29→34（全部 Pattern TTT 不可機械同步：x-note 平台遷移 / Readme.md 用途不同 / inbox-check 規格版 vs 精簡版）；`.env`×4 備份覆蓋持續有效
 
 ## Pattern CCCC（2026-11-03 初發現）：cron watchdog 的「雙目標」是假的——script 不吃 argv
+
 
 **發現經過**：cron job `33f50df6ac6b`（Neat-freak 每日四次雙目標掃描）連續紅燈逾 30 次，每次錯誤都是 `sync-check FAILED`。追查發現 `neat-freak-hourly.sh` 的 `check_target()` 以 **argv** 傳目標路徑（`python3 sync-check.py "$path"`），但：
 
@@ -2534,6 +2627,7 @@ copy B       ~/Documents/Agent/neat-freak/SKILL.md         ← 沒有任何檢�
 
 ## Pattern DDDD（2026-11-03 初發現）：session 產物只寫 workspace、沒進 canonical
 
+
 **這是 no_agent cron 連續 DRIFT 的常見根因**。neat-freak 維護 session 新寫的 `references/*.md` 若只落在 workspace sync copy（`~/Documents/Agent/skills/neat-freak/references/`），`sync-check.py` 每 tick 報 `EXTRA in workspace` → cron `failure_streak` 無限累積。
 
 - **修復方向**：把這些檔 **copy 回 canonical** `~/.hermes/skills/neat-freak/references/`（它們是正當學習產物，canonical 才是權威源），**不是**刪 workspace 副本。
@@ -2542,15 +2636,18 @@ copy B       ~/Documents/Agent/neat-freak/SKILL.md         ← 沒有任何檢�
 
 ## 附：2026-11-03 run 新增參考
 
+
 - **[references/skill-index-2026-11-03-session.md](references/skill-index-2026-11-03-session.md)** — cron `33f50df6ac6b` 連續紅燈根因（Pattern CCCC 假雙目標 + Pattern DDDD session 產物只寫 workspace）；canonical 由 2085 → 2504 行（補回 7 個 session reference + 4 個內容落後 reference + workspace 較新 script）；watchdog 改用 env 介面並以兩種負向測試證明偵測機制仍有效
 - **[references/skill-index-2026-11-03b-session.md](references/skill-index-2026-11-03b-session.md)** — ⚠️ 本檔「canonical↔workspace 真分歧首次歸零（34→0）」的斷言已被 11-04 run 實測推翻（filecmp 逐檔比對 34 檔分歧原樣存在、mtime 佐證從未同步過 → 11-03 是量測錯誤）。該 run 其他結論（Vault 再生 race、`sk-` sha256 裁決法）仍有效
 - **[references/skill-index-2026-11-04-session.md](references/skill-index-2026-11-04-session.md)** — 「歸零」斷言必須附可複現命令＋輸出，測到與宣稱相反的狀態時先查 mtime 分辨「新腐敗」vs「上次量測錯」；ftfy 掃描範圍要標明（vendor/ 與 skill-backups/ 有 24 檔真實 mojibake，屬封存區不修，skills/ 兩樹才是攔截區）
 
 ## 附：2026-11-05 run 新增參考
 
+
 - **[references/skill-index-2026-11-05-session.md](references/skill-index-2026-11-05-session.md)** — Pattern RRR-2 新增（purpose cell 語意不同步由 upstream 事件持續引入：frontmatter 改寫 3 檔 + 新增 row 手寫摘要 1 檔；RRR 補測必須每次 run 重跑、merge upstream 後立即重跑）；四檔 purpose cell 已同步並 push（761 三口徑一致、雙向比對 761=761、兩樹 frontmatter invalid 0）
 
 ## Pattern EEEE（2026-11-12 初發現）：watchdog 用 `pipe + grep -q` 判斷存在性 → pipefail 讓 SIGPIPE 翻轉成 false negative
+
 
 **症狀**：`neat-freak-hourly.sh` 對 Vault repo 回報「✅ Vault git status clean」，但 `git status --short` 實際有 **483 筆**變更。Agent repo 的 clean 是真的，所以整體看起來正常。
 
@@ -2588,11 +2685,13 @@ if [ "$CHANGE_COUNT" -gt 0 ]; then ... fi
 
 ## 附：2026-11-12 run 新增參考
 
+
 - **[references/skill-index-2026-11-12-session.md](references/skill-index-2026-11-12-session.md)** — Pattern EEEE 新增（watchdog pipefail+SIGPIPE false negative：Vault 483 筆變更卻報 clean，修完正確報 520 筆）；Vault 內 218 筆 ` D` 經逐檔比對確認為 Inbox→08-Learning 搬移（211 檔全等 + 7 檔僅 frontmatter/link 路徑差異，零內容遺失）；Agent repo 與 origin/main 已 0/0 同步（推翻前次「落後 3 commits」結論）；Hermes 備份 `20261112_041319 (2.0G)`；cron output retention 移除 12 檔
 - **[references/skill-index-2026-11-12b-session.md](references/skill-index-2026-11-12b-session.md)** — 同日第二次 run（Hermes cron 18:07 CST = 10:07 UTC 推送）：五 Phase 全綠；sync-check DRIFT 為 **workspace 領先 canonical** 的反向形態（Pattern DDDD），以 superset 測試判方向後單向 workspace→canonical；11-03 reference 真分歧由 11-03/11-03b 更名機制拆開、canonical 兩份都收；孤兒 `.keep`（零引用 + cmp byte-identical 確診後 `git rm`）
 - **[references/skill-index-2026-11-12c-session.md](references/skill-index-2026-11-12c-session.md)** — 同日第三次 run（OpenClaw cron 16:00 UTC）：**撞上同日第二次 run 的 competing commit**（兩套排程同時寫 `skill-index-2026-11-12-session.md` → add/add conflict）。處置沿用 11-03/11-03b 命名機制：第二 run 版本另存 `11-12b-session.md`（零刪除）、本次留在 `11-12-session.md`；**並查清 3 個週期 cron job 連續 `Connection error.` 的根因＝strata SSH tunnel（`127.0.0.1:8081` → v100）在 2026-11-08 v100 端服務重啟期間 `Connection refused`**（journalctl 佐證），三 job 共用同一 provider 故同時紅，非各自邏輯錯誤；dangling commit `31f037843` 經 `git diff` 驗證 **607 files / +57841 但 0 筆 D**（無檔案只存在於 dangling，無資料遺失）
 
 ## Pattern FFFF（2026-11-13 初發現）：cron 宣告的 skill 若解析失敗，job 仍會 `last_status=ok`
+
 
 **症狀**：`~/.hermes/logs/agent.log` 出現
 `cron.scheduler: Cron job '<job>': Ambiguous skill name <name>: use one of <path> — skipping`，
@@ -2637,6 +2736,7 @@ print('UNRESOLVABLE =', bad)
 
 ## Pattern GGGG（2026-11-16 初發現）：上一個 run 的籠統斷鏈標籤會被下一個 run 當免死金牌
 
+
 **症狀**：11-15 commit message 寫 "133→16 broken, rest are gitignored transcript scratch"，
 11-16 實測 16 條裡**只有 5 條真是 transcript scratch**：
 - 7 條是 arXiv 筆記落位 remap 漏網（可修）
@@ -2656,6 +2756,7 @@ triage run 只 remap 它自己處理的批次，舊批次 index 行若連結檔�
 
 ## Pattern HHHH-1119（2026-11-19 初發現）：跨端 triage 會把新檔寫進已判決退役的 legacy 目錄，且 wikilink 混用 relative md-link 語法
 
+
 **症狀**：本機 neat-freak（11-18 中午）結案後，mac 端 11-18 00:32 UTC 又跑了一次 triage（commit 5ec94c8e9），帶入三缺陷：
 1. `00-Inbox/index.md` 新段落用 `[[../08-Learning/...]]` 91 條——wikilink 內嵌 relative md-link 的 `../` 前綴。Obsidian wikilink 是 vault-absolute，`[[../` 一律解析失敗。但斷鏈掃描若帶 basename fallback，全部「解析成功」（檔名可匹配）→ 91 條死鏈在 Obsidian 內全紅、腳本掃描全綠。
 2. 29 篇新 x-note 直接寫進 `04_AI-Engineering-Tools/x-note/`（根目錄 legacy 區）。11-12 已裁決此目錄「只留存量、不新增」，canonical 是 `08-Learning/04_AI-Engineering-Tools/x-note/`——**mac 端 ingest 沒有讀 vault 的 taxonomy 裁決**，每跑一次 triage 就污染一次。
@@ -2674,17 +2775,21 @@ triage run 只 remap 它自己處理的批次，舊批次 index 行若連結檔�
 
 ## 附：2026-11-13 run 新增參考
 
+
 - **[references/skill-index-2026-11-13b-session.md](references/skill-index-2026-11-13b-session.md)** — Pattern FFFF 新增（cron 宣告的 skill 若 ambiguous 被 skip，job 仍報 `last_status=ok`；用 `~/.hermes/hermes-agent/.venv/bin/python` + `skill_view()` 逐一量 12 個 job 的 skills，修前 2 個 False、修後 12/12 True）；修掉 `neat-freak` / `mail-triage` 的 `productivity/` 同名副本（canonical 單向覆寫，覆寫前驗證嚴格子集）與 `llm-wiki` root/research 雙樹（先搬 4 scripts + 4 references 再把 root 移進 `.archive/`）；Vault index 補建（17,465 檔）；wikilink 20,669 斷鏈與 11-11 持平（+1）非本輪引入
 
 ## 附：2026-11-15 run 新增參考
+
 
 - **[references/skill-index-2026-11-15-session.md](references/skill-index-2026-11-15-session.md)** — 五 Phase 全綠；Vault dangling tree+commit（stash-merge 產物 `4a9a4fbb`）經「dangling→HEAD 逐檔差異 + NOT-ANCESTOR」定性後按 Pattern EEE 清除；workspace 領先 canonical 的 Pattern DDDD 反向形態**再現**（11-12 的 11-12/11-12b/11-12c 命名機制只落在 workspace 樹，canonical 未跟上 → canonical 舊版另存 11-12b 零刪除，再採 workspace 版）；RRR 語意補測抓到 upstream 改寫 vault-check frontmatter 未同步 index（760 三口徑、補測歸零後 push `818fb9a8`）；Active Skills 口徑 761→760（upstream 移除所致，雙向比對一致）
 
 ## 附：2026-11-16 run 新增參考
 
+
 - **[references/skill-index-2026-11-16-session.md](references/skill-index-2026-11-16-session.md)** — 五 Phase 全綠；Pattern GGGG 新增（run 之間的籠統標籤會被下個 run 當免死金牌：11-15 說 "16 broken 全是 gitignored transcript scratch"，實測僅 5/16 是 transcript——7 條是 arXiv 落位 remap 漏網（落位腳本剝掉檔名全形標點 ：，，index 連結卻用原始標題檔名）、2 條是從未進 git 的幽靈檔案、1 條是筆記內文 wikilink 指舊 Inbox 路徑；每條斷鏈都要跑 `git log --all --name-only` + NFC basename 配對逐條定性）。本次 `00-Inbox/index.md` md-link 斷鏈 16→0（commit `61d660bd9`）
 
 ## Pattern TTTT（2026-11-30 第三十 run 初發現）：cron job 回報 `last_status=ok` 但 agent turn 被截斷 → 交付物根本沒產出
+
 
 **症狀**：Hermes 每日智慧備份 cron（job `337ca0092eb1`，`0 0 * * *`）在 11-30 00:02 的
 cron output（`~/.hermes/cron/output/337ca0092eb1/2026-11-30_00-02-27.md`）中，
@@ -2731,6 +2836,7 @@ ls -la ~/Documents/hermes-backups/ | grep "$(date +%Y%m%d)"
 
 ## Pattern TTTT-2（2026-11-30 第三十 run 實測）：cron job 的 legacy `skill` 欄位是死 binding
 
+
 **症狀**：job `cf6d3fac7156`（morning-brief）同時帶
 `"skills": ["productivity/aihot"]` 與 `"skill": "research/aihot"`，
 而 `research/aihot` **已不存在於 skills root**（11-26 批次 archive 移出）。
@@ -2751,6 +2857,7 @@ if skills is None:
 
 ## Pattern HHH（2026-11-16 初發現）：canonical 被上游 job 改寫，會讓「已修好的同名副本」重新變 ambiguous
 
+
 **症狀**：11-13 run 依 Pattern FFFF 把 `~/.hermes/skills/productivity/mail-triage` 覆寫成 root `mail-triage` 的 byte-identical 副本，loader 量測 12/12 success、ambiguity 歸零。
 11-16 02:44 的「每日 Gmail Ingest → llm-wiki → Push」job **直接改寫 root `~/.hermes/skills/mail-triage/`**（SKILL.md + `references/batch-ingest-workflow.md`：實測修正「索引 wikilink 必須帶 `.md`」、「legacy 早已是 LF-only」、「絕對不要用 `git add -A`」、前輪遺留郵件清理）。
 root 變新後兩份內容**再次分歧**（SKILL.md 差 12 行、reference 差 28 行），本輪 04:15 量測即得到：
@@ -2768,9 +2875,11 @@ root 變新後兩份內容**再次分歧**（SKILL.md 差 12 行、reference 差
 
 ## 附：2026-11-16b run 新增參考
 
+
 - **[references/skill-index-2026-11-16b-session.md](references/skill-index-2026-11-16b-session.md)** — Pattern HHH 新增（上游 job 改寫 canonical 副本 → 同名樹重新分歧 → ambiguity 復發）；本輪將 stale `productivity/mail-triage` 整棵移入 `.archive/`（零覆寫、零刪除、備份 tarball），cron-declared skills 量測 12/12 success；canonical neat-freak 補回 upstream 11-15／11-16 兩份 session reference 與 Pattern GGGG，五份 SKILL.md md5 全等 `70e781e1e4bc800ff1749065a4eed290`
 
 ## Pattern V（2026-11-16 16:00 UTC 第二 run 初發現）：同名鏡像副本是「會再次發作的定時炸彈」——必須移出掃描路徑，不能靠同步
+
 
 **症狀**：11-16 04:00 UTC run 修好 `productivity/mail-triage`（移入 `.archive/`）並宣告 Pattern HHH「已修復」。
 同一日 **16:00 UTC 的第二個 run** 量測時卻得到：
@@ -2834,9 +2943,11 @@ identical 只在「兩份的 mtime 之後沒有任何一方被改」期間有效
 
 ## 附：2026-11-16 16:00 UTC run 新增參考
 
+
 - **[references/skill-index-2026-11-16c-session.md](references/skill-index-2026-11-16c-session.md)** — Pattern V 新增（同名鏡像副本 → canonical 每次更新即重新觸發 ambiguity；量測 36 組同名 / 27 組 ambiguous / 29 組實測 Ambiguous；`productivity/neat-freak` 備份後移入 `.archive/`；新增 `scripts/skill-collision-check.py` 守門腳本；13 個 cron-declared skill 全通，`find_all_skills()` 668/668/0 collisions）
 
 ## Pattern VVV（2026-11-17 初發現）：curator 的 category 寫入會製造同名副本——「轉發」才是真正的復發引擎
+
 
 **症狀（live，2026-11-17 16:00 run 實測）**：
 Pattern V 在 2026-11-16 修復了 `productivity/neat-freak`（整棵移入 `.archive/`），2026-11-17 量測**該路徑沒有回來**——修復有效。
@@ -2915,9 +3026,11 @@ all(f in ck and ck[f] == co[f] for f in co)
 
 ## 附：2026-11-17 16:00 UTC run 新增參考
 
+
 - **[references/skill-index-2026-11-17-session.md](references/skill-index-2026-11-17-session.md)** — Pattern VVV 新增（curator 的 category 寫入製造同名副本；`find_all_skills()` 的 COLLISIONS:0 是假綠燈；8 組同名安全壓縮；26 組待裁決）
 
 ## Pattern HHHH（2026-11-18 初發現）：CRLF 為主的 repo 會讓 `git diff --check` 全庫誤報 trailing whitespace
+
 
 **症狀**：Hermes「Vault Git Sync」job 連續 error：118 個檔案已 stage，commit 前 `git diff --cached --check`
 在 `06-Meetings/index.md` 第 25–26 行回報 trailing whitespace → job 放棄 commit/push → staged 變更長期滯留，
@@ -2943,6 +3056,7 @@ git config core.whitespace cr-at-eol
 
 ## Pattern JJJJ（2026-11-18 初發現）：OpenClaw 版本更新會使既有 cron job 的 inferenceBinding 失效
 
+
 **症狀**：OpenClaw 從 2026.11.2 更新到 2026.11.4 後，`31f0439f`（neat-freak）、`8d465121`（午間新聞）、
 `32b14abf`（Weekly Vault Defrag）等既有 agentTurn job 開始失敗，錯誤是
 `incompatible with recorded inference account`；同 provider 的其他 job 仍正常。
@@ -2964,9 +3078,11 @@ registry 的 `last_status` 與「實際有沒有跑」是兩件事（Pattern FFF
 
 ## 附：2026-11-18 run 新增參考
 
+
 - **[references/skill-index-2026-11-18-session.md](references/skill-index-2026-11-18-session.md)** — Pattern HHHH 新增（CRLF repo 的 `git diff --check` 誤報 → repo 層級 `core.whitespace=cr-at-eol`）；Pattern JJJJ 新增（OpenClaw 版本更新使既有 cron inferenceBinding 失效 → 需 `openclaw cron edit` 重抓）；本輪 Phase 1–5 全綠、26 組 divergent skill 以 superset 測試確認 **0 組可安全壓縮**、RTK 累計 19,065 cmds / 省 167.1M tokens（92.7%）
 
 ## Pattern KKKK（2026-11-18 16:00 UTC run 初發現）：mojibake 修復必須是「fence-aware + encoding-only」——ftfy 預設會改寫 CJK 全形標點
+
 
 **症狀（live，2026-11-18 16:00 run 實測）**：
 全庫 mojibake 掃描找到 **112 檔** ftfy badness > 0（合計 9,131 點），其中含**真實腐敗**：
@@ -3035,9 +3151,11 @@ ftfy 的 `badness()` 是為西方文字設計的 heuristic，`'中文'` 這種�
 
 ## 附：2026-11-18 16:00 UTC run 新增參考
 
+
 - **[references/skill-index-2026-11-18b-session.md](references/skill-index-2026-11-18b-session.md)** — Pattern KKKK 新增（mojibake 修復必須 fence-aware + encoding-only；ftfy 預設 config 會改寫合法 CJK 全形標點；新增 `scripts/mojibake-repair.py` 守門腳本；本輪修復 13 檔真實腐敗，ftfy 已安裝於 `/usr/bin/python3`）
 
 ## Pattern LLLL（2026-11-19 初發現）：跨主機共用同一 Git repo + SKILL.md 內寫死絕對路徑 → 雙向 divergence ping-pong
+
 
 **症狀**：同一個 `Agent` repo 被**兩台主機**各自跑 neat-freak cron：
 - 本機（`/home/pigo`）：canonical skill 在 `~/.hermes/skills/`，venv 在 `~/.hermes/hermes-agent/.venv/`
@@ -3096,9 +3214,11 @@ ftfy 的 `badness()` 是為西方文字設計的 heuristic，`'中文'` 這種�
 
 ## 附：2026-11-19 16:00 UTC run 新增參考
 
+
 - **[references/skill-index-2026-11-19c-session.md](references/skill-index-2026-11-19c-session.md)** — Pattern LLLL 新增（跨主機共用同一 Git repo + `SKILL.md` 內寫死主機特定絕對路徑 → 每輪 cron 各改一次 → **divergence ping-pong**；兩邊的改動「各自在對方主機上都是對的但互斥」，衝突不是誰對誰錯）；`git merge-tree --write-tree` 非破壞性試算 → 內容層用 `git merge-file --ours -p ours base theirs` 產聯集（ours 2,954 / theirs 2,776 → 2,972 行、0 conflict marker，兩側 Pattern 段落皆保留）；**⚠️ merge-file 會吃掉檔尾區塊**（theirs 的「附：2026-11-19」整段消失，只有 diff 看得出來 → merge 後必須逐段比對兩側獨有內容）；量測命令改主機無關（`~` + `os.path.expanduser()`、venv 路徑 `ls -d A 2>/dev/null || ls -d B` 探測），改後逐字實測 `UNRESOLVABLE = []`；Agent repo divergence 0 behind / 3 ahead 已解
 
 ## 附：2026-11-19 run 新增參考
+
 
 - **[references/skill-index-2026-11-19-session.md](references/skill-index-2026-11-19-session.md)** — Pattern HHHH-1119 新增（跨端 triage 把新檔寫進已退役 legacy 目錄 + `[[../]]` relative 前綴滲進 wikilink；basename-fallback 掃描對 91 條死鏈全綠＝假綠，必須跑嚴格模式）；mac 端 triage 與 mail-triage 互相撤銷落位造成 ping-pong（5ec94c8e9 file 出去 → 00968cb33 撤回 Inbox）；修復 91 條 `[[../` 去前綴 + 刪 3 條 legacy Daily 重複行；上呈 Pigo：mac ingest 路由未讀 vault taxonomy（每跑必現）、424 legacy 分岔對、7,176 tags / 500+ 大小寫衝突（10-10 Tag-Check 定調未執行）、Vault-Tag/Type-Index 為過時快照
 
@@ -3107,6 +3227,7 @@ ftfy 的 `badness()` 是為西方文字設計的 heuristic，`'中文'` 這種�
 
 
 ## Pattern MMMM（2026-11-20 16:00 UTC run 初發現）：跨主機共用 repo 的「記憶事實清理」必須逐主機實測 — 工具存在性是主機特定事實
+
 
 **症狀（live，2026-11-20 實測）**：
 另一台主機（`/home/x`）在 2026-11-20 的 neat-freak run 中執行了「記憶巡檢清理」，
@@ -3151,17 +3272,21 @@ ftfy 的 `badness()` 是為西方文字設計的 heuristic，`'中文'` 這種�
 
 ## 附：2026-11-20 16:00 UTC run 新增參考
 
+
 - **[references/skill-index-2026-11-20b-session.md](references/skill-index-2026-11-20b-session.md)** — Pattern MMMM 新增（跨主機共用 repo 承載「工具是否存在」等**主機特定事實** → 遠端清理在本機是**錯誤事實**；himalaya / xurl / mail-triage cron 在 `/home/pigo` 實測**全部存在** → 遠端 `9d5befc7db` 的刪除不予採納，記憶軌改以本機 canonical 覆寫 + 加「跨主機分歧守門」註記；內容層聯集保留 VVV/HHHH/JJJJ/KKKK/LLLL 全 Pattern 段落，11-20 appendix 補回；inbox-check routing 改 content-first 並同步 canonical / Agent repo / README / archived reference 四處）
 
 ## 附：2026-11-21 run 新增參考
+
 
 - **[references/skill-index-2026-11-21-session.md](references/skill-index-2026-11-21-session.md)** — 五 Phase 全綠；Vault dangling tree `cc86af2c` 按 Pattern EEE 清除（fsck 全無輸出）；Pattern DDDD 反向形態**常態化處置**：遠端主機（/home/pigo）run 把 SKILL.md 改寫成 host-agnostic 版領先 canonical，canonical 獨有 10 行全是 Pattern LLLL 明文淘汰的 `/home/x/` 硬編碼路徑 → superset 測試雙向 False 時仍可按「獨有行性質」判定單向 workspace→canonical；同步後三副本 md5 全等；RRR 補測 0 mismatches；collision 83 組 AMBIG（地雷清單 +1，cron-declared 全可解析）
 
 ## 附：2026-11-20 第二十五 run 新增參考
 
+
 - **[references/skill-index-2026-11-20-session.md](references/skill-index-2026-11-20-session.md)** — HHHH-1119 第三实證：本機 12:00 triage（X-Notes 落位）與 mac 端 content-first 落位把同一批 200 擬搬到不同目的地→ 434 筆 rename/rename 衝突。**本次本機才是逝菽方**：`12-Meta/vault-structure.md` 2026-10-31 已裁決 X-Notes 退彈，taxonomy 權威源是 vault 內 vault-structure.md 而不是 skill routing table。處置：`merge -s ours` + checkout remote tree + 重 append 本地 session 記錄（`-X theirs` 對 rename/rename 無效）；零內容遺失以 diff-filter=A=0 + 抽查訂閱 location 欄位证明。根因修復：inbox-check SKILL.md routing table 已改 content-first（兩棵樹，Hermes loader 驗證通過）；遠端樹仍有 470 擬 X-Notes 存量待 Pigo 裁決。
 
 ## 附：2026-11-24 run 新增參考
+
 
 - **[references/skill-index-2026-11-24b-session.md](references/skill-index-2026-11-24b-session.md)** — 18:00 CST run（/home/x）：五 Phase 全綠，2 修復（Skill_Index Category Map 38→37 三口徑歸 760；孤兒 `SKILL.md.bak-20261110` git rm）。**Pattern MMMM 實戰糾正**：cron 指令「以 ~/.hermes/memory/ 為準同步 P1」對**跨主機共用檔不適用**——repo 副本是兩邊並陳的超集（含 /home/pigo 段落），直接覆寫會砍掉另一台主機事實 → `git checkout` 還原，改目標性刷新本機實測註記。**⚠️ 踩坑再現**：Python `subprocess.run(['diff','-rq',...])` 未帶 `env=dict(os.environ,LC_ALL='C')` → 中文 locale 輸出「Files…不同」使 `startswith('Files ')` 匹配 0＝假綠燈（同 shell 的 `LC_ALL=C diff` 得 35）→ 解析 diff/git 輸出的 **Python subprocess 也必須 LC_ALL=C**，不限 shell 層。collision 92 組 / 82 AMBIG（持平）；35 檔真分歧 0 可同步；Vault ff-only 拉齊 15 commits、fsck 無 dangling；backup 4 個 .env 全覆蓋。
 
@@ -3169,36 +3294,44 @@ ftfy 的 `badness()` 是為西方文字設計的 heuristic，`'中文'` 這種�
 
 ## 附：2026-11-25 00:00 CST run 新增參考
 
+
 - **[references/skill-index-2026-11-25-session.md](references/skill-index-2026-11-25-session.md)** — 00-Inbox 清空 62 檔 content-first 落位（git mv 零刪除、frontmatter 62/60+2 location 驗證 0 mismatch、搬遷後殘留引用 grep=0、index 死鏈 0）；遠端注入 2 檔 merge 後立即落位；**新結構債上呈：root `04_AI-Engineering-Tools/` 425 檔殭屍鏡像與 08-Learning 正典 424/424 內容分岔（193 root 較長 / 102 08 較長 / 129 僅前綴差），且 LLM-Wiki-Index ~1,900 wikilink + 410 inbox md-links 指向 root → 不可直接刪，需 dead-link 專項三步式（內容合併→連結重導→git rm）**；mojibake 19,010 檔 0 hits；collision 92/82 持平
 
 ## 附：2026-11-26 18:00 CST run 新增參考
 
+
 - **[references/skill-index-2026-11-26-session.md](references/skill-index-2026-11-26-session.md)** — upstream merge `905d5dab` 在 Skill_Index.md 掛出 `## 補充：Matt Pocock skills` 區段，**11 個 row 與 Root-level 完全重複**（checker [1][2] 首次即捕獲 -13 drift）→ 刪重複 row、獨有 `matt-retro`/`pr` 折入 Root-level（153→155）、Summary 760→762、可能需要 193→195，762 rows/762 unique paths；RRR 補測 1 件（implement-spec 手寫摘要）以 frontmatter 覆寫歸零；Pattern MMMM 守門：P1 repo 副本為兩邊並陳超集，**不以 canonical 覆寫**，改目標性刷新 /home/x 守門註記（himalaya/xurl/gmail_app_password 本機 11-26 複測仍不存在）；Vault dangling tree b1966395 按 Pattern EEE 清除、ff-only 拉齊 0/0；mojibake 11,788 檔 0 hits；collision 92/82 持平。
 
 ## 附：2026-11-26 16:00 UTC run 新增參考
+
 
 - **[references/skill-index-2026-11-26b-session.md](references/skill-index-2026-11-26b-session.md)** — 本機（/home/pigo）同日 run。**新 Pattern OOO-2**：`mojibake-repair.py` 預設 roots 只涵蓋 `~/.hermes/skills` 與 `~/Documents/Agent/skills`，**漏掉 loader 實際服務的 `~/.hermes/hermes-agent/skills/` 與 `~/.hermes/profiles/*/skills/`** → 過去每輪「0 hits」是假綠燈，4 個 runtime 副本實際帶 double-encoded 中文（badness 190）。**新 Pattern OOO-3**：ftfy 的 latin-1 round-trip 假陽性會把合法 `Å³` 修成 `ų`（靜默資料毀損）→ 放寬門檻必須同時加 marker 守門（`â€`/`Ã`/`ðŸ`/`Â°` 等），10 條用例全過，67 → 53 hits 全為真 mojibake，53 檔行數零變化、複掃 0 hits（15,118 檔）。Agent repo 落後上游 8 commit → 衝突預檢（12 modified 零重疊 / 6 untracked 重疊且內容不同）→ 備份 + `mv` 側移 + `git pull --ff-only`（0/0）+ `localhost-` 前綴還原本機版本（兩端產物並存，零刪除）；Skill_Index 762/762 全綠；SKILL.md 五棵樹 md5 全等 `c7de1d0a5b4df225880207dccfd6c087`；120 refs 三棵樹 byte-identical；碰撞 26 持平；cron output 移除 20 檔/726.8 KB；**備份覆蓋率仍缺記憶三軌/skills/plugins/kanban.db/profile .env（Pattern NNNN 未修）**。
 
 
 ## 附：2026-11-28 run 新增參考
 
+
 - **[references/skill-index-2026-11-28-session.md](references/skill-index-2026-11-28-session.md)** — **Pattern KKKK 延伸：mojibake gate 會吃掉「教材本體」**。dry-run 抓到 `skill-index-2026-11-26b-session.md`（canonical + workspace 兩份）——該檔正是主張「放寬 ftfy 門檻」的 Pattern OOO-3 教材，內容含合法 `Å³` 與 marker 清單（`Â°`/`Â©`），門檻一放宽 gate 就會把它修成 `ų`/`°`/`©`＝靜默毀損教材。先前各輪逃過只是因旧門檻湊巧擋住，**「教材被自己的工具吃掉」是必然形態**。修法：`mojibake-repair.py` 新增 `EXEMPT_MARKER` substring 豁免 + 教材檔頭標記；負向測試證明豁免生效（found 0）且真 mojibake 仍被抓到（found 1）。**另**：對 canonical 樹 `importlib` 載入 gate 驗證會產生 `scripts/__pycache__` → sync-check 立即紅燈（Pattern H item 20 自我再現），驗證後必查。五 Phase 全綠：Vault dangling tree `a450be76` 按 Pattern EEE 清除、Skill_Index 762 三口徑 + 雙向 762=762、RRR 0 mismatch、collision 92/82 持平、cron output 全 <100、backup 覆蓋 .env×4 + memory 三軌 + kanban.db + plugins（11-26b 的 Pattern NNNN 缺口在本輪量測已不存在）。
 
 ## 附：2026-11-29 run 新增參考
 
+
 - **[references/skill-index-2026-11-29-session.md](references/skill-index-2026-11-29-session.md)** — **Pattern QQQQ 新增**（frontmatter 注入器吞掉閉合 `---` fence：`location: "X/"## 標題` 黏同一行 → YAML 整段 parse 失敗；RR/SS 家族第三型；偵測 `^location: "[^"]*"\#\# ` 全 vault grep，binary 模式拆分修復；11-27/28 批次 33 檔受害）。另：`05_Papers/index.md` 對 arxiv/ 子層 11-25~11-27 批次完全沒收錄＝hf-daily 落位管線不更新 papers index（結構債上呈）；本輪補 11-28/29 六檔區塊。Vault inbox 3 檔 hf-daily arXiv content-first 落位；Agent repo 檢查全綠無動作。
 
 ## 附：2026-11-30 run 新增參考
+
 
 - **[references/skill-index-2026-11-30b-session.md](references/skill-index-2026-11-30b-session.md)** — 18:00 CST run（/home/x）：入庫跨 repo 成套的 **Vault Filing Authority 治理契約**（Vault 6 檔 commit+merge 8 遠端 commits；x-agent `get_inbox_dir()` fail-closed X-Notes guard + unittest 2/2 → push）；Pattern UUU 前置量測通過（遠端零触碰 6 檔、merge-tree 無衝突、憑證乾淨）；Pattern MMMM 守門：P1 repo 副本多出的 HF papers 裁定非本機事實（jobs.json 無該兩 job）→ 不併入 canonical；Vault dangling tree `6d0eddbf` 按 EEE 清除；五 Phase 全綠（collision 91/81 持平、RRR 0、mojibake 12,718 檔 0 hits）。
 - **[references/skill-index-2026-11-30-session.md](references/skill-index-2026-11-30-session.md)** — 例行 run（06:00 CST, /home/x），五 Phase 全綠，無新 Pattern。量測值：Skill_Index 762 三口徑一致 / 雙向 index-only 0；RRR 0 mismatch；collision 91 同名群 / 81 AMBIG（-1）；cron-declared skills `UNRESOLVABLE = []`；mojibake 12,716 檔 0 hits；cron output 最大 50 檔；backup `20261130_0300` 含 .env×4 + memory 三軌。Pattern MMMM 守門正常運作：P1 差異為跨主機並陳超集（預期），僅目標性刷新 /home/x 複測日期註記（himalaya/xurl/gmail_app_password/mail-triage job 仍不存在）並 push。
 
 ## 附：2026-11-30 16:00 UTC run 新增參考
 
+
 - **[references/skill-index-2026-11-30c-session.md](references/skill-index-2026-11-30c-session.md)** — 第三十 run（/home/pigo，16:00 UTC）。**新 Pattern TTTT**（cron 回報 `last_status=ok` 但 agent turn 在執行腳本前被截斷 → 每日備份 tarball 未產出；本輪手動補跑 109 MB 驗證通過）。**新 Pattern TTTT-2**（cron legacy `skill` 欄位在 `skills` 有值時被忽略 → `research/aihot` 死 binding，污染 FFFF 量測訊號）。**canonical 落後共享 Agent repo 6 檔 → 單向補齊**（含 11-28 的 `EXEMPT_MARKER` 功能性修補；canonical 是共享 repo 的下游消費者卻無反向同步機制，落差會每輪重新累積 → 列為最大復發點）。**新 AMBIG `gstack-claude-code`**（11-30 01:04 在 category 路徑下新建 → Pattern VVV 復發；無 cron 綁定故非 cron 失效）。**碰撞 26 → 1 為真實下降非偵測回歸**（用 11-16 舊版腳本重跑同一環境同樣得 1；實因 11-26 批次 archive 移出 25 組，該 archive 是唯一證據不可刪）。mojibake 14,969 檔 0 hits（EXEMPT_MARKER 生效，教材本體未被自我修復）；Skill_Index 762/762 全綠；SKILL.md 五份 md5 全等 `be863a07cee6ebc14252cdbed96ed838`、139 檔 tree byte-identical；cron output 移除 69 檔/1,389.5 KB；**備份覆蓋率記憶三軌 + skills + plugins + kanban.db + .env×6 全覆蓋 → 11-25/11-26 的 Decision #2 實質解決**。
 
 
 ## 長期機制（Decision #5 系列，不再隨 run 累積）
+
 
 ### 反向同步守門（Pattern TTTT-3 根治，2026-12-01 上線）
 `~/.hermes/scripts/reverse-sync-check.py` 已接入 `neat-freak-hourly.sh` 第 2.6 節。
@@ -3226,30 +3359,54 @@ Pigo 裁定「依本地為主強制遠端與本地同步」時的標準流程：
 
 ## 附：2026-12-01 run 新增參考
 
+
 - **[references/skill-index-2026-12-01-session.md](references/skill-index-2026-12-01-session.md)** — 例行 run（06:00 CST, /home/x），五 Phase 全綠，無新 Pattern。量測值：Skill_Index 762 三口徑一致 + 雙向 index↔disk 762=762（排除 `_dead-skills`/`_revived`/`.bak`）；RRR 0 mismatch；collision 91 同名群 / 81 AMBIG（持平）；mojibake 12,720 檔 0 hits；cron output 最大 50 檔；Vault `git fsck --full` 完全無輸出。**Pattern MMMM 適用範圍補充**：cron-declared skills 量測的「12 個」是 `/home/pigo` 主機的 job 集——本機 jobs.json 只宣告 1 個 skill（`neat-freak`）。job/skill 宣告數量同屬主機特定事實，比對基準不可跨機套用（UNRESOLVABLE 兩機皆 []）。
 
-## 附：2026-12-01 16:00 UTC run 新增參考
+## 附：2026-12-02 run 新增參考
 
-- **[references/skill-index-2026-12-01b-session.md](references/skill-index-2026-12-01b-session.md)** — 第三十一 run（/home/pigo，16:00 UTC）。**新發現：stash 不是 HEAD 的超集**——rebase 解決衝突時 stashed 側的獨有內容會被丟棄（Vault `stash@{0}: rebase-wip-20261201-1323` 內含一篇 278 行完整 note，HEAD 與工作樹皆無 → **真實資料遺失**；同時兩筆索引 row 從 `LLM-Wiki-Index.md` / `LLM-Wiki-Ingest-Log.md` 消失）。修法：note 以 `git show 'stash@{0}:<path>'` 還原並以 `git hash-object` 驗 byte-identical；索引用 `difflib.SequenceMatcher` 行級 3-way 合併（HEAD-only 保留 + stash-only 補回，**不可用 `git checkout stash -- <file>` 覆蓋**）；還原後 dead-link 以 basename fallback + NFC 正規化複驗（`LLM-Wiki-Index.md` 158 → 158，`00-Inbox/index.md` 3 → 2）。**canonical `~/.hermes` 第二次落後共享 Agent repo**（11-30 復發，superset 嚴格單向 → 單向補齊，5 份 SKILL.md md5 全等 `58373c0b…`）；**每小時 `33f50df6ac6b` 健康 job 紅燈（failure_streak=3）的根因即 canonical 落後**，補齊後立即轉綠 → 每小時 job 是 canonical 落後的免費警報器。collision 657 unique / 0 AMBIG；cron-declared skills 12 個全通（UNRESOLVABLE=[]）；mojibake 14,986 檔 0 hits；cron output 清理 18 檔/313.3 KB；備份覆蓋 memory 三軌 + skills + plugins + kanban.db + `.env`×6。
 
-## 附：2026-12-02 16:00 UTC run 新增參考
+- **[references/skill-index-2026-12-02b-session.md](references/skill-index-2026-12-02b-session.md)** — 18:00 CST 例行 run（/home/x），五 Phase 全綠，無新 Pattern；Vault ff-only 拉齊遠端 9 commits（新檔落點稽核零退役區違規）、fsck 無輸出；Skill_Index 762 七項全綠 + 雙向 762=762；RRR 0；collision 91/81 持平；curator ledger 末筆為原地 patch 未造新同名組；mojibake 0 hits；backup `2026-12-02_0300` 含 .env×4 + memory + kanban.db（產物斷言通過）。
+- **[references/skill-index-2026-12-02-session.md](references/skill-index-2026-12-02-session.md)** — 例行 run（06:00 CST, /home/x），五 Phase 全綠，無新 Pattern。Vault 0/0 乾淨、fsck 無輸出、新檔落點稽核零退役區違規；P1 僅目標性刷新本機複測日期（Pattern MMMM 不覆寫跨主機超集，commit `28d6d561`）；Skill_Index 762 七項全綠、RRR 0、雙向 dangling 0（raw disk-only 17 筆全為 `test/fixtures`/`examples/` 預排除項）；mojibake 12,725 檔 0 hits；collision 91/81 持平、curator ledger 末筆非 category-qualified；cron output 最大 50 檔；備份 `2026-12-02_0300` 含 .env×4 + memory + kanban.db。
 
-- **[references/skill-index-2026-12-02-session.md](references/skill-index-2026-12-02-session.md)** — 第三十二 run（/home/pigo，16:00 UTC）。**Vault rebase 衝突第二度復發**（`0c0aca87f467` 晚報 job 的 `git pull --rebase`）：盤點時 `00-Inbox/index.md` 處於 conflict 狀態，HEAD 側獨有 `## 2026-11-23 — LLM-Wiki X Article` 區塊、incoming 側獨有 `## 2026-12-02 - KAW x-note` 區塊，另有 autostash `d231dc50e`（6 檔）；盤點期間併發寫入者自行完成 rebase → `211bc62af`（recover autostashed notes）→ 遠端 `9a957e1ae`。**零資料遺失驗證**：以 `difflib.SequenceMatcher` 逐檔比對 autostash 與最終 HEAD 的三個索引檔，autostash-only 行 **= 0**（三檔皆嚴格超集）；三個 note 檔 `git hash-object` 與 autostash blob 完全相同。**新 Pattern YYY：Vault 索引死鏈有四種根因，只有其中一種是真資料遺失**——12-01 交接判定 `18-Wealth/docs/每日要聞/`「從未存在於 git 歷史」是錯的，實測兩檔在 `0a44dd3d1` 完整存在（`git show '0a44dd3d1:18-Wealth/docs/每日要聞/2026-10-16_yt-note_小翠時政財經_華為還在修踏板.md'` 可取回 frontmatter 與內文）；**判定「從未存在」前必須用 `git rev-list --all --objects` 反查整個物件庫**，`--diff-filter=D` 會對「從未以該路徑被刪除」的情形無命中。**新 Pattern ZZZ：截斷標題的前綴比對會指向「同作者不同推文」的錯誤筆記**——本輪 resolver 以 author + title 前綴 15 字比對，實測產生 6 筆錯誤指向（`…2105243297287418016` 被指向 `…2105012597796057438`，兩者同作者同主題前綴但是不同推文）；**修正：link target 帶 numeric-id（推文/貼文 id）時候選必須 id 完全相符，否則寧可保留死鏈**。**本輪修復**：Vault 索引死鏈掃描（口徑含 basename fallback + NFC + punctuation-insensitive + date/arXiv 前綴剝除 + author/title 前綴 + numeric-id 守門）分類 379 筆 → 改寫 **362 個 link target**（零刪除，路徑改名 242 / 標題截斷 21 / 日期漂移 99）→ **死鏈 164 → 17**；驗證 362/362 目標存在、111/111 可比對 id 相符、三檔行數不變（4,317 / 3,340 / 1,492）、**link target 換 placeholder 後全文與顯示文字、alias 逐行 byte-identical**。Skill_Index 762 rows / 8 sections / dangling 0 / purpose 腐蝕 0 / API key 32+195+535 / Category 582；collision 657 unique / 4 same-name / 4 identical / **0 AMBIG**；mojibake 15,006 檔 0 hits；cron output 清理 20 檔 / 469.6 KB（複掃 0）；每日備份 `hermes-backup-20261202_000058.tar.gz`（114 MB / 12,578 筆 / memory 三軌 + `.env`×6 + kanban.db ✓）；每小時 `33f50df6ac6b` last_status=ok；磁碟 52G avail（76%）。**fsck 教訓**：rebase 進行中會出現暫態 missing blob（本輪 7 個），**fsck 必須在 rebase 完成後複測**才可判定資料遺失。
 
 ## 附：2026-12-03 run 新增參考
+
 
 - **[references/skill-index-2026-12-03-session.md](references/skill-index-2026-12-03-session.md)** — **Pattern AAAA 新增**（雙空柵欄 frontmatter：檔案以 `---\n---\n` 開頭、真實 frontmatter 後又 `---\n---\n` 收尾 → YAML parse 為空、properties 靜默失效；QQQQ 不同族。偵測含 CRLF 變體。active 區 21 檔全修、X-Notes/04-Archive 41 檔依退役區不動）。溯源發現**治理紅線**：`cd9bdaed9`（12-02 20:57 "chore(vault): file notes and refresh indexes"）在 Filing Coordinator 未指派下把 32 檔從 00-Inbox 搬入 08-Learning 且對 LLM-Wiki-Index 追加造成新腐敗——已上呈 Pigo 追查來源。連結治理：LLM-Wiki-Index 死 wikilink 154→0（144×00-Inbox 搬遷未重導、9×04-Archive 缺 /2026/ 層、1×數學字母 codepoint 變體雙行重複）；00-Inbox/index.md frontmatter 修復＋死 md-link 16→0＋`[[../` 87→0＋補登記 5 檔 intake（含 2 對已 filed 殭屍副本待裁决）。vault-wide 概念死鏈 ~6.4k（生成器把相關概念寫成 Inbox 前綴 wikilink）列待裁决。Agent repo 0/0 clean、SKILL.md 三副本同步。
 - **[references/skill-index-2026-12-03b-session.md](references/skill-index-2026-12-03b-session.md)** — 06:00 CST 例行 run（/home/x），五 Phase 全綠，無新 Pattern。Vault dangling tree `679fb416` 按 Pattern EEE 清除、ff-only 拉齊 1 commit（finance-cron intake 檔落 00-Inbox，符合治理契約）；P1 目標性刷新本機複測日期（Pattern MMMM 不覆寫跨主機超集）；Skill_Index 762 七項全綠 + 雙向 762=762；RRR 0；mojibake 12,732 檔 0 hits；collision 91/81 持平、curator 末筆原地 patch；cron output 最大 50 檔；備份 `2026-12-03_0300` 含 .env×4 + memory 三軌 + plugins + kanban.db。
 
 ## 附：2026-12-03 12:00 CST run 新增參考
 
+
+- **[references/skill-index-2026-12-03c-session.md](references/skill-index-2026-12-03c-session.md)** — 12:00 例行 run（/home/x），無新 Pattern。STATUS_ALL.md frontmatter 重複 key + 多餘閉合柵欄修復（AAAA/QQQQ 家族變體）；補登記 4 筆未列管 intake；`05_Papers/index.md` 刪 9 條死 `arxiv/2026-11-13_*` wikilink（檔案實際在 05_Papers 根層）+ 補 hf-daily 11-30~12-03 漏登記 12 筆——**hf-daily 不更新 papers index 已連續 4 天復發，升級高優先待裁**；dangling blob `b223e269` 按 EEE 清除；ff-only 拉齊 3 commits（新檔落點全合規）；mojibake 16,494 檔 / AAAA 偵測 active roots 均 0 hits；Skill_Index 全綠；collision 91/81 持平；三副本 SKILL.md md5 `b221a4f4` 全等；cron output ≤50 檔；備份 `2026-12-03_0300` 斷言 357 檔覆蓋通過。
+## 附：2026-12-01 16:00 UTC run 新增參考
+
+
+- **[references/skill-index-2026-12-01b-session.md](references/skill-index-2026-12-01b-session.md)** — 第三十一 run（/home/pigo，16:00 UTC）。**新發現：stash 不是 HEAD 的超集**——rebase 解決衝突時 stashed 側的獨有內容會被丟棄（Vault `stash@{0}: rebase-wip-20261201-1323` 內含一篇 278 行完整 note，HEAD 與工作樹皆無 → **真實資料遺失**；同時兩筆索引 row 從 `LLM-Wiki-Index.md` / `LLM-Wiki-Ingest-Log.md` 消失）。修法：note 以 `git show 'stash@{0}:<path>'` 還原並以 `git hash-object` 驗 byte-identical；索引用 `difflib.SequenceMatcher` 行級 3-way 合併（HEAD-only 保留 + stash-only 補回，**不可用 `git checkout stash -- <file>` 覆蓋**）；還原後 dead-link 以 basename fallback + NFC 正規化複驗（`LLM-Wiki-Index.md` 158 → 158，`00-Inbox/index.md` 3 → 2）。**canonical `~/.hermes` 第二次落後共享 Agent repo**（11-30 復發，superset 嚴格單向 → 單向補齊，5 份 SKILL.md md5 全等 `58373c0b…`）；**每小時 `33f50df6ac6b` 健康 job 紅燈（failure_streak=3）的根因即 canonical 落後**，補齊後立即轉綠 → 每小時 job 是 canonical 落後的免費警報器。collision 657 unique / 0 AMBIG；cron-declared skills 12 個全通（UNRESOLVABLE=[]）；mojibake 14,986 檔 0 hits；cron output 清理 18 檔/313.3 KB；備份覆蓋 memory 三軌 + skills + plugins + kanban.db + `.env`×6。
+
+## 附：2026-12-02 16:00 UTC run 新增參考
+
+
+- **[references/skill-index-2026-12-02c-session.md](references/skill-index-2026-12-02c-session.md)** — 第三十二 run（/home/pigo，16:00 UTC）。**Vault rebase 衝突第二度復發**（`0c0aca87f467` 晚報 job 的 `git pull --rebase`）：盤點時 `00-Inbox/index.md` 處於 conflict 狀態，HEAD 側獨有 `## 2026-11-23 — LLM-Wiki X Article` 區塊、incoming 側獨有 `## 2026-12-02 - KAW x-note` 區塊，另有 autostash `d231dc50e`（6 檔）；盤點期間併發寫入者自行完成 rebase → `211bc62af`（recover autostashed notes）→ 遠端 `9a957e1ae`。**零資料遺失驗證**：以 `difflib.SequenceMatcher` 逐檔比對 autostash 與最終 HEAD 的三個索引檔，autostash-only 行 **= 0**（三檔皆嚴格超集）；三個 note 檔 `git hash-object` 與 autostash blob 完全相同。**新 Pattern YYY：Vault 索引死鏈有四種根因，只有其中一種是真資料遺失**——12-01 交接判定 `18-Wealth/docs/每日要聞/`「從未存在於 git 歷史」是錯的，實測兩檔在 `0a44dd3d1` 完整存在（`git show '0a44dd3d1:18-Wealth/docs/每日要聞/2026-10-16_yt-note_小翠時政財經_華為還在修踏板.md'` 可取回 frontmatter 與內文）；**判定「從未存在」前必須用 `git rev-list --all --objects` 反查整個物件庫**，`--diff-filter=D` 會對「從未以該路徑被刪除」的情形無命中。**新 Pattern ZZZ：截斷標題的前綴比對會指向「同作者不同推文」的錯誤筆記**——本輪 resolver 以 author + title 前綴 15 字比對，實測產生 6 筆錯誤指向（`…2105243297287418016` 被指向 `…2105012597796057438`，兩者同作者同主題前綴但是不同推文）；**修正：link target 帶 numeric-id（推文/貼文 id）時候選必須 id 完全相符，否則寧可保留死鏈**。**本輪修復**：Vault 索引死鏈掃描（口徑含 basename fallback + NFC + punctuation-insensitive + date/arXiv 前綴剝除 + author/title 前綴 + numeric-id 守門）分類 379 筆 → 改寫 **362 個 link target**（零刪除，路徑改名 242 / 標題截斷 21 / 日期漂移 99）→ **死鏈 164 → 17**；驗證 362/362 目標存在、111/111 可比對 id 相符、三檔行數不變（4,317 / 3,340 / 1,492）、**link target 換 placeholder 後全文與顯示文字、alias 逐行 byte-identical**。Skill_Index 762 rows / 8 sections / dangling 0 / purpose 腐蝕 0 / API key 32+195+535 / Category 582；collision 657 unique / 4 same-name / 4 identical / **0 AMBIG**；mojibake 15,006 檔 0 hits；cron output 清理 20 檔 / 469.6 KB（複掃 0）；每日備份 `hermes-backup-20261202_000058.tar.gz`（114 MB / 12,578 筆 / memory 三軌 + `.env`×6 + kanban.db ✓）；每小時 `33f50df6ac6b` last_status=ok；磁碟 52G avail（76%）。**fsck 教訓**：rebase 進行中會出現暫態 missing blob（本輪 7 個），**fsck 必須在 rebase 完成後複測**才可判定資料遺失。
+
+## 附：2026-12-03 run 新增參考
+
+
+- **[references/skill-index-2026-12-03-session.md](references/skill-index-2026-12-03-session.md)** — **Pattern AAAA 新增**（雙空柵欄 frontmatter：檔案以 `---\n---\n` 開頭、真實 frontmatter 後又 `---\n---\n` 收尾 → YAML parse 為空、properties 靜默失效；QQQQ 不同族。偵測含 CRLF 變體。active 區 21 檔全修、X-Notes/04-Archive 41 檔依退役區不動）。溯源發現**治理紅線**：`cd9bdaed9`（12-02 20:57 "chore(vault): file notes and refresh indexes"）在 Filing Coordinator 未指派下把 32 檔從 00-Inbox 搬入 08-Learning 且對 LLM-Wiki-Index 追加造成新腐敗——已上呈 Pigo 追查來源。連結治理：LLM-Wiki-Index 死 wikilink 154→0（144×00-Inbox 搬遷未重導、9×04-Archive 缺 /2026/ 層、1×數學字母 codepoint 變體雙行重複）；00-Inbox/index.md frontmatter 修復＋死 md-link 16→0＋`[[../` 87→0＋補登記 5 檔 intake（含 2 對已 filed 殭屍副本待裁决）。vault-wide 概念死鏈 ~6.4k（生成器把相關概念寫成 Inbox 前綴 wikilink）列待裁决。Agent repo 0/0 clean、SKILL.md 三副本同步。
+- **[references/skill-index-2026-12-03b-session.md](references/skill-index-2026-12-03b-session.md)** — 06:00 CST 例行 run（/home/x），五 Phase 全綠，無新 Pattern。Vault dangling tree `679fb416` 按 Pattern EEE 清除、ff-only 拉齊 1 commit（finance-cron intake 檔落 00-Inbox，符合治理契約）；P1 目標性刷新本機複測日期（Pattern MMMM 不覆寫跨主機超集）；Skill_Index 762 七項全綠 + 雙向 762=762；RRR 0；mojibake 12,732 檔 0 hits；collision 91/81 持平、curator 末筆原地 patch；cron output 最大 50 檔；備份 `2026-12-03_0300` 含 .env×4 + memory 三軌 + plugins + kanban.db。
+
+## 附：2026-12-03 12:00 CST run 新增參考
+
+
 - **[references/skill-index-2026-12-03c-session.md](references/skill-index-2026-12-03c-session.md)** — 12:00 例行 run（/home/x），無新 Pattern。STATUS_ALL.md frontmatter 重複 key + 多餘閉合柵欄修復（AAAA/QQQQ 家族變體）；補登記 4 筆未列管 intake；`05_Papers/index.md` 刪 9 條死 `arxiv/2026-11-13_*` wikilink（檔案實際在 05_Papers 根層）+ 補 hf-daily 11-30~12-03 漏登記 12 筆——**hf-daily 不更新 papers index 已連續 4 天復發，升級高優先待裁**；dangling blob `b223e269` 按 EEE 清除；ff-only 拉齊 3 commits（新檔落點全合規）；mojibake 16,494 檔 / AAAA 偵測 active roots 均 0 hits；Skill_Index 全綠；collision 91/81 持平；三副本 SKILL.md md5 `b221a4f4` 全等；cron output ≤50 檔；備份 `2026-12-03_0300` 斷言 357 檔覆蓋通過。
 
 ## 附：2026-12-04 16:00 UTC run 新增參考
 
-- **[references/skill-index-2026-12-04-session.md](references/skill-index-2026-12-04-session.md)** — 第三十三 run（/home/pigo，16:00 UTC）。**新 Pattern BBBB：Hermes curator 自動封存 canonical skill → 每小時 job 整條檢查鏈失效**。`~/.hermes/config.yaml` 的 `curator:` 段為 `enabled: true / interval_hours: 168 / archive_after_days: 30 / prune_builtins: true`，於 **2026-12-03T16:32:38Z** 把 `~/.hermes/skills/neat-freak/` 搬到 `~/.hermes/skills/.archive/neat-freak/`（`skills/.usage.json` 殘留 `state: archived`），自此每小時 cron `33f50df6ac6b` 持續 error（「canonical 不存在」＋「skill-collision-check.py 不存在」＋ reverse-sync 誤報 REPO-ONLY 105 / FORWARD-DRIFT 340）。**為何 curator 沒保護它**：`apply_automatic_transitions` 的三道保護是 `pinned` / `_cron_referenced_skills()` / `locked`，而本機 `~/.hermes/cron/jobs.json` 的每小時 job 是 **script 型**（`"script": "neat-freak-hourly.sh"`，**不帶 skill binding**），宣告 `neat-freak` 的是 OpenClaw cron（對 curator 不可見）；`hermes curator pin neat-freak` 對 bundled skill 直接拒絕（`is_agent_created()` = False → `_set_field(..., require_curation_eligible=True)` 失敗）。**修法**：`hermes curator restore neat-freak` + **`hermes curator lock neat-freak`**——`lock` 走 `set_locked()` → `_mutate()`（**不** gated by curation-eligibility），是唯一對 bundled skill 有效的防護（`agent/curator.py:233` 的保護條件含 `is_locked_skill(...)`）；修復後 hourly job 立即轉綠（exit 0）。**新 Pattern CCCC：日期剝除索引 + mtime tiebreak → 指向「同標題不同日期」的錯誤筆記**——12-02 的 362 筆死鏈修補（commit `4f859b165`）驗證全過（362/362 目標存在、111/111 id 相符），但錯的那幾筆**確實指向一個存在的檔案、只是不是原本那一篇**。根因：resolver 以**剝掉日期前綴**的 basename 當索引 key，磁碟上 **112 個 `*_News-Update.md` 塌進同一個 bucket**（`72` 個 `*_finance-cron-summary.md`、`7` 個 `*_alert-research-heartbeat.md` 同理），resolver 再以 mtime 取最新 → 點名某一天的 link 一律落到**最新那一篇**；Pattern ZZZ 只守了 **numeric-id** 這一個軸，**沒有守「日期」這個軸**，對無 id 的筆記完全失效。12-02 的 362 筆中 **46 筆日期前綴被改變**，其中 **5 筆**磁碟上存在完全符合原 stem 的檔案 → 可判定誤導（`0xjeff_state-of-onchain` 2026-09-25→應 09-26、`0xwast3_anthropic-went` 2026-09-27→應 09-26、`bensbites_openai-devday` 2026-10-02→應 `00-hubs/Newsletters/2026-10-02_…`、`2026-11-17_News-Update`→應 `09-Article-Notes/每日要聞/2026-11-17_…`、`karpathy_Dusting` 2026-10-12→應 `04_AI-Engineering-Tools/x-note/2026-10-15_…`）。**治本**：resolver 新增 date-aware 守門（link stem 帶日期時候選必須同日期前綴；該日檔不存在時只允許「日期剝除後唯一」的 fallback，否則保留死鏈 `date-guard`）。**修復既有誤導的三道守門（缺一即誤修）**：① **hunk-local minus/plus 配對**（全域 zip 會在 hunk 筆數不等時錯位、生出 phantom repair）；② **完全行比對**（只對「原 commit 產出的那一行完全相同」的位置動手，只比 stem 會誤傷其他 session 合法新增的同名列）；③ **section header 日期守門**（`0xwast3` 同時出現在 `## x-note 2026-09-26`（該修）與 `## x-note 2026-09-27`（本來就對、不該動），必須以所屬 section 日期比對原 stem 日期）。**本輪修復**：Vault commit `586d7c5ed`（3 檔 / 24 行等量替換，**僅 link target 改寫、零刪除**）——4 筆誤導還原 + 20 筆死鏈 target 重導；驗證 0 mis-links 殘留、0 日期前綴被改動、重跑 idempotent（0 candidates）、2166 條 wikilink 掃描 / 15 條死鏈（= 已知刻意保留的無解集合）。**另修復 SKILL.md 附錄被誤刪**：`a5fd51b211` 誤刪 12-03 的三段附錄（12-03 / 12-03b / 12-03c），本輪自 `a5fd51b211^` 還原。**其他**：canonical 被封存期間 `sync-check.py` 誤報 `DRIFT DETECTED`（canonical 根本不存在 → 全部退化成「workspace 有、canonical 無」）；本輪 workspace 副本補齊 3 個 reference（129→132）、新增 `scripts/vault-link-fix.py`（三副本 md5 `bdb85a5b…` 全等）、5 份 SKILL.md md5 全等；Skill_Index 762 七項全綠；collision 656 unique / 4 same-name / 4 identical / **0 AMBIG**；mojibake 14,895 檔 0 hits；cron output 清理 18 檔/517.5 KB；每日備份 `hermes-backup-20261204_000058.tar.gz`（114 MB / 12,581 筆 / memory 三軌 + `.env`×6 + plugins + kanban.db ✓）；fsck 0 missing blob、11 dangling 全保留未 gc；磁碟 50G avail（77%）。
+
+- **[references/skill-index-2026-12-04c-session.md](references/skill-index-2026-12-04c-session.md)** — 第三十三 run（/home/pigo，16:00 UTC）。**新 Pattern BBBB：Hermes curator 自動封存 canonical skill → 每小時 job 整條檢查鏈失效**。`~/.hermes/config.yaml` 的 `curator:` 段為 `enabled: true / interval_hours: 168 / archive_after_days: 30 / prune_builtins: true`，於 **2026-12-03T16:32:38Z** 把 `~/.hermes/skills/neat-freak/` 搬到 `~/.hermes/skills/.archive/neat-freak/`（`skills/.usage.json` 殘留 `state: archived`），自此每小時 cron `33f50df6ac6b` 持續 error（「canonical 不存在」＋「skill-collision-check.py 不存在」＋ reverse-sync 誤報 REPO-ONLY 105 / FORWARD-DRIFT 340）。**為何 curator 沒保護它**：`apply_automatic_transitions` 的三道保護是 `pinned` / `_cron_referenced_skills()` / `locked`，而本機 `~/.hermes/cron/jobs.json` 的每小時 job 是 **script 型**（`"script": "neat-freak-hourly.sh"`，**不帶 skill binding**），宣告 `neat-freak` 的是 OpenClaw cron（對 curator 不可見）；`hermes curator pin neat-freak` 對 bundled skill 直接拒絕（`is_agent_created()` = False → `_set_field(..., require_curation_eligible=True)` 失敗）。**修法**：`hermes curator restore neat-freak` + **`hermes curator lock neat-freak`**——`lock` 走 `set_locked()` → `_mutate()`（**不** gated by curation-eligibility），是唯一對 bundled skill 有效的防護（`agent/curator.py:233` 的保護條件含 `is_locked_skill(...)`）；修復後 hourly job 立即轉綠（exit 0）。**新 Pattern CCCC：日期剝除索引 + mtime tiebreak → 指向「同標題不同日期」的錯誤筆記**——12-02 的 362 筆死鏈修補（commit `4f859b165`）驗證全過（362/362 目標存在、111/111 id 相符），但錯的那幾筆**確實指向一個存在的檔案、只是不是原本那一篇**。根因：resolver 以**剝掉日期前綴**的 basename 當索引 key，磁碟上 **112 個 `*_News-Update.md` 塌進同一個 bucket**（`72` 個 `*_finance-cron-summary.md`、`7` 個 `*_alert-research-heartbeat.md` 同理），resolver 再以 mtime 取最新 → 點名某一天的 link 一律落到**最新那一篇**；Pattern ZZZ 只守了 **numeric-id** 這一個軸，**沒有守「日期」這個軸**，對無 id 的筆記完全失效。12-02 的 362 筆中 **46 筆日期前綴被改變**，其中 **5 筆**磁碟上存在完全符合原 stem 的檔案 → 可判定誤導（`0xjeff_state-of-onchain` 2026-09-25→應 09-26、`0xwast3_anthropic-went` 2026-09-27→應 09-26、`bensbites_openai-devday` 2026-10-02→應 `00-hubs/Newsletters/2026-10-02_…`、`2026-11-17_News-Update`→應 `09-Article-Notes/每日要聞/2026-11-17_…`、`karpathy_Dusting` 2026-10-12→應 `04_AI-Engineering-Tools/x-note/2026-10-15_…`）。**治本**：resolver 新增 date-aware 守門（link stem 帶日期時候選必須同日期前綴；該日檔不存在時只允許「日期剝除後唯一」的 fallback，否則保留死鏈 `date-guard`）。**修復既有誤導的三道守門（缺一即誤修）**：① **hunk-local minus/plus 配對**（全域 zip 會在 hunk 筆數不等時錯位、生出 phantom repair）；② **完全行比對**（只對「原 commit 產出的那一行完全相同」的位置動手，只比 stem 會誤傷其他 session 合法新增的同名列）；③ **section header 日期守門**（`0xwast3` 同時出現在 `## x-note 2026-09-26`（該修）與 `## x-note 2026-09-27`（本來就對、不該動），必須以所屬 section 日期比對原 stem 日期）。**本輪修復**：Vault commit `586d7c5ed`（3 檔 / 24 行等量替換，**僅 link target 改寫、零刪除**）——4 筆誤導還原 + 20 筆死鏈 target 重導；驗證 0 mis-links 殘留、0 日期前綴被改動、重跑 idempotent（0 candidates）、2166 條 wikilink 掃描 / 15 條死鏈（= 已知刻意保留的無解集合）。**另修復 SKILL.md 附錄被誤刪**：`a5fd51b211` 誤刪 12-03 的三段附錄（12-03 / 12-03b / 12-03c），本輪自 `a5fd51b211^` 還原。**其他**：canonical 被封存期間 `sync-check.py` 誤報 `DRIFT DETECTED`（canonical 根本不存在 → 全部退化成「workspace 有、canonical 無」）；本輪 workspace 副本補齊 3 個 reference（129→132）、新增 `scripts/vault-link-fix.py`（三副本 md5 `bdb85a5b…` 全等）、5 份 SKILL.md md5 全等；Skill_Index 762 七項全綠；collision 656 unique / 4 same-name / 4 identical / **0 AMBIG**；mojibake 14,895 檔 0 hits；cron output 清理 18 檔/517.5 KB；每日備份 `hermes-backup-20261204_000058.tar.gz`（114 MB / 12,581 筆 / memory 三軌 + `.env`×6 + plugins + kanban.db ✓）；fsck 0 missing blob、11 dangling 全保留未 gc；磁碟 50G avail（77%）。
 
 ## Pattern SSSS（2026-12-05 04:00 UTC run 初發現）：archive 判定必須用 path segment —— substring 比對會把「活的 08-Learning/04_AI-Engineering-Tools/」誤判為退役鏡像
+
 
 **症狀（live，2026-12-05 實測）**：
 `scripts/vault-link-fix.py` 的 `is_archive()` 用 **raw substring** 比對 `ARCHIVE_MARKERS`：
@@ -3326,4 +3483,34 @@ def is_archive(rel): return any(m in rel for m in ARCHIVE_MARKERS)
 
 ## 附：2026-12-05 04:00 UTC run 新增參考
 
-- **[references/skill-index-2026-12-05-session.md](references/skill-index-2026-12-05-session.md)** — 第三十四 run（/home/pigo，04:00 UTC）。**新 Pattern SSSS：archive 判定必須用 path segment**——`is_archive()` 用 raw substring 比對 `'04_AI-Engineering-Tools/'`，導致**活的** `08-Learning/04_AI-Engineering-Tools/x-note/<file>.md` 被誤判為 archive → active pool 恆空 → mtime tiebreak → 選到**已退役的 root 鏡像**（425 檔殭屍鏡像）；同 bug 亦誤判 `99-transcripts/`（活的 52 檔逐字稿區）。修法三項：① archive 判定改 segment 精確比對（`ARCHIVE_SEGMENTS` 逐 segment + `RETIRED_ROOT_ZONES` 只看第一段，取自 `12-Meta/vault-structure.md`「Retired Root Zones」）；② **多個 live 候選 = 歧義 → 保留死鏈不猜**（mtime 與「link 指哪一篇」無關，指錯比死鏈更糟）；③ **sibling-link 消歧**——同檔內既有的 live 連結是檔案裡的事實，不是 timestamp 猜測。**Pattern SSSS-2：audit 工具本身有假陽性**——12-04 交接的「live 5」實為 0：① stem substring 比對（`"2026-12-03_News-Update"` 是活連結 `"2026-12-03_News-Update.md"` 的 substring）；② 缺 section 守門且 09-26/09-27 stem 互為 prefix（實為不同推文，`2103793322934370742` vs `2104059521219834020`，分屬不同 section）。修法：比對完整 target path + section 日期守門（比**原 stem** 日期，不是 12-02 target 日期）。**教訓：audit/checker 結論必須先驗證工具本身，照著假陽性去修會把已經正確的連結改錯。**本輪實修：Vault `16bbe255e`（1 檔 / 7 ins / 7 del，零刪除）——5 筆 exact + Dogi1313（舊指退役鏡像）+ 索羅斯（sibling-link）；7/7 目標存在、行數不變（4,499）、重跑 idempotent、四個受管索引檔死鏈 **8 → 1**。其餘量測：Vault 0/1（未 push）、stash 2 筆（`stash@{1}` 資料遺失證據，絕不可 drop）、fsck 0 missing / 137 dangling（28 commit / 77 tree / 32 blob，全保留未 gc）、磁碟 50G avail (77%)、`sync-check.py` CLEAN ×2、SKILL.md 五份 md5 全等 `13d502419c4f9106ca7b0188ed188bf6`、Skill_Index 762 七項全綠、collision 656/4/4/**0 AMBIG**、mojibake 15,035 檔 **0 hits**、cron output 清理 17 檔 / 372.7 KB、備份 `hermes-backup-20261205_000018.tar.gz`（114 MB / 12,583 筆 / memory 三軌 + `.env`×6 + plugins + kanban.db）通過、每小時 `33f50df6ac6b` exit 0、canonical `locked: true` 未被 curator 封存（Pattern BBBB 防護有效）。**新上呈**：`openclaw cron 32b14abf`（Weekly Vault Defrag）**error (3x)，根因是 minimax Token Plan 402 billing，非 vault 問題**——需 Pigo 處理額度，否則每週 defrag 持續失敗。
+
+- **[references/skill-index-2026-12-05d-session.md](references/skill-index-2026-12-05d-session.md)** — 第三十四 run（/home/pigo，04:00 UTC）。**新 Pattern SSSS：archive 判定必須用 path segment**——`is_archive()` 用 raw substring 比對 `'04_AI-Engineering-Tools/'`，導致**活的** `08-Learning/04_AI-Engineering-Tools/x-note/<file>.md` 被誤判為 archive → active pool 恆空 → mtime tiebreak → 選到**已退役的 root 鏡像**（425 檔殭屍鏡像）；同 bug 亦誤判 `99-transcripts/`（活的 52 檔逐字稿區）。修法三項：① archive 判定改 segment 精確比對（`ARCHIVE_SEGMENTS` 逐 segment + `RETIRED_ROOT_ZONES` 只看第一段，取自 `12-Meta/vault-structure.md`「Retired Root Zones」）；② **多個 live 候選 = 歧義 → 保留死鏈不猜**（mtime 與「link 指哪一篇」無關，指錯比死鏈更糟）；③ **sibling-link 消歧**——同檔內既有的 live 連結是檔案裡的事實，不是 timestamp 猜測。**Pattern SSSS-2：audit 工具本身有假陽性**——12-04 交接的「live 5」實為 0：① stem substring 比對（`"2026-12-03_News-Update"` 是活連結 `"2026-12-03_News-Update.md"` 的 substring）；② 缺 section 守門且 09-26/09-27 stem 互為 prefix（實為不同推文，`2103793322934370742` vs `2104059521219834020`，分屬不同 section）。修法：比對完整 target path + section 日期守門（比**原 stem** 日期，不是 12-02 target 日期）。**教訓：audit/checker 結論必須先驗證工具本身，照著假陽性去修會把已經正確的連結改錯。**本輪實修：Vault `16bbe255e`（1 檔 / 7 ins / 7 del，零刪除）——5 筆 exact + Dogi1313（舊指退役鏡像）+ 索羅斯（sibling-link）；7/7 目標存在、行數不變（4,499）、重跑 idempotent、四個受管索引檔死鏈 **8 → 1**。其餘量測：Vault 0/1（未 push）、stash 2 筆（`stash@{1}` 資料遺失證據，絕不可 drop）、fsck 0 missing / 137 dangling（28 commit / 77 tree / 32 blob，全保留未 gc）、磁碟 50G avail (77%)、`sync-check.py` CLEAN ×2、SKILL.md 五份 md5 全等 `13d502419c4f9106ca7b0188ed188bf6`、Skill_Index 762 七項全綠、collision 656/4/4/**0 AMBIG**、mojibake 15,035 檔 **0 hits**、cron output 清理 17 檔 / 372.7 KB、備份 `hermes-backup-20261205_000018.tar.gz`（114 MB / 12,583 筆 / memory 三軌 + `.env`×6 + plugins + kanban.db）通過、每小時 `33f50df6ac6b` exit 0、canonical `locked: true` 未被 curator 封存（Pattern BBBB 防護有效）。**新上呈**：`openclaw cron 32b14abf`（Weekly Vault Defrag）**error (3x)，根因是 minimax Token Plan 402 billing，非 vault 問題**——需 Pigo 處理額度，否則每週 defrag 持續失敗。
+## 附：2026-12-03 18:00 CST run 新增參考
+
+
+- **[references/skill-index-2026-12-03d-session.md](references/skill-index-2026-12-03d-session.md)** — 例行 run（/home/x），無新 Pattern。Vault patch-id 相同的重複 commit 由 `pull --rebase` 乾淨丟棄（本地 `baa9489bd` ≡ 遠端 `6eab35117`，`git patch-id --stable` 佐證）拉齊 0/0；Agent repo ahead 8/behind 6 併發 divergence → `merge-tree` 預檢僅 3 衝突：SKILL.md 兩份附錄區 union 兩側（遠端 `## 長期機制（Decision #5）` + pigo 側 12-01/12-02 附錄全保留）、add/add `12-02-session.md` 依 11-12c 命名機制拆 `12-02c`（零刪除、附錄 link 同步改指）；三副本 md5 `6e17df8f` 全等、canonical 補齊 references；push 前 72 blob × 4 live key 掃描 0 命中；dangling tree `2225d4445` 按 EEE 清除；Skill_Index 762 全綠 + RRR 0 + collision 91/81 持平 + mojibake 12,740 檔 0 hits；備份 `2026-12-03_0300` 25,117 筆斷言通過。
+
+## 附：2026-12-04 00:00 CST run 新增參考
+
+
+- **[references/skill-index-2026-12-04-session.md](references/skill-index-2026-12-04-session.md)** — 例行 run（/home/x），無新 Pattern。Vault 0/0 clean；dangling commit `baa9489bd`（12-03 cherry-pick 原件）按 EEE 清除。**Inbox 治理**：補登記 **73 筆未列管 intake**（全為 12-02 x-note ingest 批次，wallstengine ×36 / shao__meng ×14）——來源寫入器只落檔不登記 index，與 hf-daily papers index 缺口**同族病灶（ingest 寫入器不維護 index 登記）在多源復發**，根因修復仍待 Pigo 裁；僅登記不搬移（Coordinator 未指派，合規）；登記後 unregistered 0/133。**連結治理**：00-Inbox/index.md 重複 `[[2026-12-03_News-Update.md]]`（帶 `.md` 後綴且與頂部表重複）刪除，死 wikilink 1→0；LLM-Wiki-Index 死鏈維持 0；AAAA 偵測 16,960 檔 0 hits；mojibake 20,104 檔 0 hits。Vault commit `e01b5af84` 已 push。Skills：三副本 md5 `d84d8c37` 全等、Skill_Index 7 項全綠、collision 683 unique / 91 群 / 81 AMBIG 持平。cron output 21 檔無需清理。tags 複測（active roots 口徑）：6,717 unique / 430 大小寫衝突群，10-10 Tag-Check 仍未執行。
+
+## 附：2026-12-04 18:00 CST run 新增參考
+
+
+- **[references/skill-index-2026-12-04b-session.md](references/skill-index-2026-12-04b-session.md)** — 例行 run（/home/x），無新 Pattern。Vault 本地 ingest commit + 遠端 Inbox 落位 merge：兩處衝突皆為「本地新增列 vs 遠端 link 重導向」→ 以遠端路徑為主體 union 補回本地列（行級 id 比對雙側 missing=0）；wiki status index 死鏈（嚴格 tracked 口徑）25→17（净减 8，非引入），17 條屬既有積壓；dangling 5 tree/2 blob、0 commit → EEE 清理後 fsck 全無輸出。P1 目標性刷新本機複測日期（Pattern MMMM 不覆寫跨主機超集）。**Pattern MMMM 延伸**：SKILL.md 宣稱的 `reverse-sync-check.py`/`neat-freak-hourly.sh` 是 /home/pigo 主機特定部署，本機不存在也無需修。三副本 md5 `06e591d3` 全等；Skill_Index 762 全綠 + RRR 0 + collision 91/81 持平 + mojibake 0 hits + UNRESOLVABLE=[]；cron output ≤50 無需清理；備份 `2026-12-04_0300` 25,128 筆斷言通過。
+
+## 附：2026-12-05 00:00 CST run 新增參考
+
+
+- **[references/skill-index-2026-12-05-session.md](references/skill-index-2026-12-05-session.md)** — 例行 run（/home/x），無新 Pattern。連結治理主軸：00-Inbox/index.md 11 條 `[[00-Inbox/...]]` 死鏈 re-point（檔案已 filed 但 index 未重導——**ingest 病灶新變體：filing 後不重導 index**）+ L782 重複死鏈行移除 → strict-dead 0；殭屍副本 2 對（alert-LITE/heartbeat）以 re-point 收口閉環，待裁清單 −2。maintenance LLM-Wiki-Index：`../../../` 死鏈 3 條正規化 + tweet-ID 對齊 re-point 4 條（Pattern ZZZ 守門 4/4 id 匹配）+ **幽靈列 6 條移除**（`--diff-filter=AD` 0 命中、全 vault find 0、root index 0 登記 → 生成器「先登記後落檔失敗」幻影列，與病灶同族）。**AAAA/QQQQ 新變體：雙 frontmatter 疊加**（新 block 疊舊 block 之上，Obsidian 只解析第一個 → 新 tags 靜默失效）3 檔修復；akshay 檔疊加 block 帶錯誤 date（snowflake 反查 2026-09-25 ≠ 2025-09-25）。工作樹殘留 12-04 merge link 改寫經 UUU 量測（4/4 目標存在）確認為修復隨本輪 commit。x-agent 20:15 未 commit WIP（唯讀 wikilink guard，11 tests OK）憑證掃描 0 命中後依 Pattern U 提交。tags census 口徑警示：自寫腳本 10,210 種寫法/3,600 分組與既有 6,717/430 口徑不可比。
+
+## 附：2026-12-05 06:00 CST run 新增參考
+
+
+- **[references/skill-index-2026-12-05b-session.md](references/skill-index-2026-12-05b-session.md)** — 例行 run（/home/x），五 Phase 全綠，無新 Pattern。P1 目標性刷新本機複測日期（Pattern MMMM 不覆寫跨主機超集：repo 副本 2,920 B 為兩邊並陳超集含 /home/pigo 段落，canonical 2,170 B）；本機 12-05 複測 himalaya/xurl/gmail_app_password 仍不存在、jobs.json 無 mail-triage。Skill_Index 762 三口徑 + 七項全綠、RRR 0、collision 91/81 持平、mojibake 12,745 檔 0 hits、cron output 最大 50 檔、Vault 0/0 + fsck 0。備份根是 `~/Documents/Backup/hermes/`（`hermes-backups/` 屬 /home/pigo 主機特定路徑）→ `2026-12-05_030016` 488 MB，產物斷言 .env×4 + memory 三軌 + kanban.db 通過。
+
+## 附：2026-12-05 12:00 CST run 新增參考
+
+
+- **[references/skill-index-2026-12-05c-session.md](references/skill-index-2026-12-05c-session.md)** — 例行 noon run（/home/x），無新 Pattern。主軸：**上游 push 直接把檔案 drop 進 00-Inbox 且未登記未歸位**（病灶 4「filing/登記非原子」的上游 push 變體）：finance-cron 1204 / AI-Builders-Digest 1204 / News-Update 1205 依同系列既有慣例 git mv 歸位 + 補登記 + 同 commit 重導 index（搬與重導原子化，主動規避本輪已知「filing 後不重導」病灶）；搬後 git grep 舊路徑殘留 0；重複 index 列 −1。Skill_Index 762 七項全綠；**磁碟 777 vs 762 差額 15 = `nuwa-skill/examples/*` persona 示例，依 QQQ 分類不算 drift**。RRR 0、cron output ≤50、備份斷言通過、Agent repo ff 至 merged PR #3（x-agent artifacts 為 run evidence 非污染）。
