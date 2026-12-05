@@ -106,16 +106,46 @@ for tf, old, new in pairs:
     })
 
 # ---- 3. live check: is the mis-link still in the index today? -----------
+# Pattern SSSS (2026-12-05): the OLD check was a plain substring test on the
+# link's stem, which produced FALSE POSITIVES:
+#   - stem "2026-12-03_News-Update" is a substring of the LIVE link
+#     "2026-12-03_News-Update.md" -> reported as "still live" although the
+#     mis-link was already removed by e01b5af84.
+#   - stem "...0xwast3_anthropic-went-after-the-largest-bacteri" (09-26) is a
+#     PREFIX of the 09-27 stem -> the 09-27 row was reported as a live
+#     mis-link although it is a DIFFERENT tweet (status id 2104059521219834020
+#     vs 2103793322934370742) in a DIFFERENT section ("## x-note 2026-09-27").
+# Fix: compare the FULL link target path, and require the link to sit in a
+# section whose date matches the target's own date prefix.
 live = []
 for m in mislinks:
     idx = os.path.join(ROOT, m['file'])
     if not os.path.exists(idx):
         continue
     txt = open(idx, encoding='utf-8').read()
-    stem_new = m['new'].split('/')[-1].replace('.md', '')
-    if stem_new in txt and stem_new not in [c.split('/')[-1].replace('.md', '')
-                                           for c in m['correct_candidates']]:
-        live.append(m)
+    # exact full-target match (not a stem substring)
+    if m['new'] not in txt:
+        continue
+    # section-date guard: the link must sit in a section whose date matches
+    # the ORIGINAL stem's date (the day the link always named), NOT the
+    # target's date. Otherwise a legitimate sibling row that happens to share
+    # the 12-02 target path (the 09-27 0xwast3 row) is reported as the
+    # surviving mis-link.
+    old_stem = m['old'].split('/')[-1].replace('.md', '')
+    tgt_date = re.match(r'^(\d{4}-\d{2}-\d{2})', old_stem)
+    if tgt_date:
+        bad_section = False
+        cur = None
+        for line in txt.split('\n'):
+            if line.startswith('## '):
+                cur = line
+            if m['new'] in line and cur:
+                sd = re.search(r'(\d{4}-\d{2}-\d{2})', cur)
+                if sd and sd.group(1) != tgt_date.group(1):
+                    bad_section = True
+        if bad_section:
+            continue
+    live.append(m)
 
 # ---- 4. independent sweep: date-prefix mismatch between link target ----
 # and the date in the link's own display text / basename.

@@ -3248,3 +3248,82 @@ Pigo 裁定「依本地為主強制遠端與本地同步」時的標準流程：
 ## 附：2026-12-04 16:00 UTC run 新增參考
 
 - **[references/skill-index-2026-12-04-session.md](references/skill-index-2026-12-04-session.md)** — 第三十三 run（/home/pigo，16:00 UTC）。**新 Pattern BBBB：Hermes curator 自動封存 canonical skill → 每小時 job 整條檢查鏈失效**。`~/.hermes/config.yaml` 的 `curator:` 段為 `enabled: true / interval_hours: 168 / archive_after_days: 30 / prune_builtins: true`，於 **2026-12-03T16:32:38Z** 把 `~/.hermes/skills/neat-freak/` 搬到 `~/.hermes/skills/.archive/neat-freak/`（`skills/.usage.json` 殘留 `state: archived`），自此每小時 cron `33f50df6ac6b` 持續 error（「canonical 不存在」＋「skill-collision-check.py 不存在」＋ reverse-sync 誤報 REPO-ONLY 105 / FORWARD-DRIFT 340）。**為何 curator 沒保護它**：`apply_automatic_transitions` 的三道保護是 `pinned` / `_cron_referenced_skills()` / `locked`，而本機 `~/.hermes/cron/jobs.json` 的每小時 job 是 **script 型**（`"script": "neat-freak-hourly.sh"`，**不帶 skill binding**），宣告 `neat-freak` 的是 OpenClaw cron（對 curator 不可見）；`hermes curator pin neat-freak` 對 bundled skill 直接拒絕（`is_agent_created()` = False → `_set_field(..., require_curation_eligible=True)` 失敗）。**修法**：`hermes curator restore neat-freak` + **`hermes curator lock neat-freak`**——`lock` 走 `set_locked()` → `_mutate()`（**不** gated by curation-eligibility），是唯一對 bundled skill 有效的防護（`agent/curator.py:233` 的保護條件含 `is_locked_skill(...)`）；修復後 hourly job 立即轉綠（exit 0）。**新 Pattern CCCC：日期剝除索引 + mtime tiebreak → 指向「同標題不同日期」的錯誤筆記**——12-02 的 362 筆死鏈修補（commit `4f859b165`）驗證全過（362/362 目標存在、111/111 id 相符），但錯的那幾筆**確實指向一個存在的檔案、只是不是原本那一篇**。根因：resolver 以**剝掉日期前綴**的 basename 當索引 key，磁碟上 **112 個 `*_News-Update.md` 塌進同一個 bucket**（`72` 個 `*_finance-cron-summary.md`、`7` 個 `*_alert-research-heartbeat.md` 同理），resolver 再以 mtime 取最新 → 點名某一天的 link 一律落到**最新那一篇**；Pattern ZZZ 只守了 **numeric-id** 這一個軸，**沒有守「日期」這個軸**，對無 id 的筆記完全失效。12-02 的 362 筆中 **46 筆日期前綴被改變**，其中 **5 筆**磁碟上存在完全符合原 stem 的檔案 → 可判定誤導（`0xjeff_state-of-onchain` 2026-09-25→應 09-26、`0xwast3_anthropic-went` 2026-09-27→應 09-26、`bensbites_openai-devday` 2026-10-02→應 `00-hubs/Newsletters/2026-10-02_…`、`2026-11-17_News-Update`→應 `09-Article-Notes/每日要聞/2026-11-17_…`、`karpathy_Dusting` 2026-10-12→應 `04_AI-Engineering-Tools/x-note/2026-10-15_…`）。**治本**：resolver 新增 date-aware 守門（link stem 帶日期時候選必須同日期前綴；該日檔不存在時只允許「日期剝除後唯一」的 fallback，否則保留死鏈 `date-guard`）。**修復既有誤導的三道守門（缺一即誤修）**：① **hunk-local minus/plus 配對**（全域 zip 會在 hunk 筆數不等時錯位、生出 phantom repair）；② **完全行比對**（只對「原 commit 產出的那一行完全相同」的位置動手，只比 stem 會誤傷其他 session 合法新增的同名列）；③ **section header 日期守門**（`0xwast3` 同時出現在 `## x-note 2026-09-26`（該修）與 `## x-note 2026-09-27`（本來就對、不該動），必須以所屬 section 日期比對原 stem 日期）。**本輪修復**：Vault commit `586d7c5ed`（3 檔 / 24 行等量替換，**僅 link target 改寫、零刪除**）——4 筆誤導還原 + 20 筆死鏈 target 重導；驗證 0 mis-links 殘留、0 日期前綴被改動、重跑 idempotent（0 candidates）、2166 條 wikilink 掃描 / 15 條死鏈（= 已知刻意保留的無解集合）。**另修復 SKILL.md 附錄被誤刪**：`a5fd51b211` 誤刪 12-03 的三段附錄（12-03 / 12-03b / 12-03c），本輪自 `a5fd51b211^` 還原。**其他**：canonical 被封存期間 `sync-check.py` 誤報 `DRIFT DETECTED`（canonical 根本不存在 → 全部退化成「workspace 有、canonical 無」）；本輪 workspace 副本補齊 3 個 reference（129→132）、新增 `scripts/vault-link-fix.py`（三副本 md5 `bdb85a5b…` 全等）、5 份 SKILL.md md5 全等；Skill_Index 762 七項全綠；collision 656 unique / 4 same-name / 4 identical / **0 AMBIG**；mojibake 14,895 檔 0 hits；cron output 清理 18 檔/517.5 KB；每日備份 `hermes-backup-20261204_000058.tar.gz`（114 MB / 12,581 筆 / memory 三軌 + `.env`×6 + plugins + kanban.db ✓）；fsck 0 missing blob、11 dangling 全保留未 gc；磁碟 50G avail（77%）。
+
+## Pattern SSSS（2026-12-05 04:00 UTC run 初發現）：archive 判定必須用 path segment —— substring 比對會把「活的 08-Learning/04_AI-Engineering-Tools/」誤判為退役鏡像
+
+**症狀（live，2026-12-05 實測）**：
+`scripts/vault-link-fix.py` 的 `is_archive()` 用 **raw substring** 比對 `ARCHIVE_MARKERS`：
+
+```python
+ARCHIVE_MARKERS = ('04-Archive/', '04_AI-Engineering-Tools/', 'Skills-Library/', ...)
+def is_archive(rel): return any(m in rel for m in ARCHIVE_MARKERS)
+```
+
+但 `rel` 是 **vault root 相對路徑**，而
+`08-Learning/04_AI-Engineering-Tools/x-note/<file>.md` **裡面也含有** substring `'04_AI-Engineering-Tools/'`
+→ **活的正式位置被判定成 archive**。
+
+**為什麼會變成「指錯檔」**：`pick()` 的 fallback 鏈是
+`active = [c for c in cands if not is_archive(c)]` → `pool = active or list(cands)` → **mtime tiebreak**。
+當**所有**候選都在 `08-Learning/04_AI-Engineering-Tools/` 下時 `active` 恆空 → 落到 mtime 挑最新 →
+選到**已退役的 root 鏡像** `04_AI-Engineering-Tools/x-note/<file>.md`（425 檔殭屍鏡像）。
+
+**實測**：`2026-10-20_x-note_Dogi1313_ELON-FANS-WONT-LIKE-THIS-ONE-B` 磁碟上有 3 份
+（活 `08-Learning/…`、退役鏡像 `04_AI-Engineering-Tools/…`、archive `04-Archive/xnote-snapshot-2026-10/…`），
+舊 resolver 輸出 → 退役鏡像；修好後 → 活檔。
+同一 bug 也誤判 `99-transcripts/`——`09-Article-Notes/99-transcripts/` 是**活的** 52 檔逐字稿區（含 README 說明）。
+
+**修法（`scripts/vault-link-fix.py`）**：
+1. **archive 判定改 path segment 精確比對**：
+   - `ARCHIVE_SEGMENTS`（集合，逐 segment 比對）：`04-Archive`, `source-retired`,
+     `duplicate-source-retired`, `retired-learning-root`, `root-folder-retirements`,
+     `source-digests`, `inbox-dedup`, `score-batch`, `title-dup`, `xnotes-unclassified`,
+     `x-note-legacy-2026-06-13`, `legacy-root-AI`, `legacy-root-04_AI-Engineering-Tools`,
+     `.claude`, `.codex`
+   - `RETIRED_ROOT_ZONES`（**只看第一段**）：`04_AI-Engineering-Tools`, `Skills-Library`,
+     `X-Notes`, `CodexDocs`, `Daily`, `AI`, `study`, `PigoVault`, `NousResearch`
+     （取自 `12-Meta/vault-structure.md`「Retired Root Zones」）
+   - → `08-Learning/...` **永遠是活的**。
+2. **多個 live 候選 = 歧義 → 保留死鏈，不猜**：
+   舊的 mtime tiebreak 是**猜測**——兩份同名筆記（例：`18-Wealth/Finance/2026-10-21_KAW_索羅斯1997台灣金融風暴.md`
+   與 `03-Resources/Finance/…`，uid 相同）哪一份較新與「這條 link 指哪一篇」**毫無關係**。
+   **指錯比死鏈更糟**（Pattern ZZZ / CCCC 的同一條原則）→ `pick()` 候選不唯一就回 `None`。
+3. **sibling-link 消歧**（新增 `sibling_targets()` / `resolve_sibling()`）：
+   basename 有多份活檔時，**索引檔自己通常已經消歧**——同檔內已有一條指向其中一份的 **live** 連結。
+   讀出該 live 連結 → 目標唯一 → 用它。**這是從檔案裡讀出來的事實，不是 timestamp 猜測。**
+
+**本輪修掉**：Vault commit `16bbe255e`（**1 檔 / 7 insertions / 7 deletions，零內容刪除**）：
+5 筆 unique exact match、1 筆（Dogi1313）舊版指到退役鏡像、1 筆（索羅斯）經 sibling-link 消歧。
+驗證 7/7 目標存在、行數不變（4,499）、重跑 idempotent（0 candidates）、
+四個受管索引檔死鏈 **8 → 1**（剩下那條 `2026-10-31_x-note_MinLiBuilds_921585_…` 磁碟上從未存在）。
+
+### Pattern SSSS-2：audit / checker 的結論必須先驗證工具本身 —— substring 比對 + 缺 section 守門會製造假陽性
+
+**症狀**：12-04 交接寫「mis-links 5 / live 5」，本輪實測 **live = 0**。
+5 筆 12-02 誤導其實在 12-04 已全部修好（`7acffbf77` + `e01b5af84`），
+剩下的是 **audit 工具自己的噪音**：
+
+- **假陽性 A（stem substring 比對）**：
+  `if stem_new in txt` 裡 `stem_new = "2026-12-03_News-Update"` 是
+  **活連結 `"2026-12-03_News-Update.md"` 的 substring** → 明明誤導已被刪，仍判「STILL LIVE」。
+- **假陽性 B（缺 section 守門 + 09-26/09-27 前綴互為 prefix）**：
+  `0xwast3_anthropic-went-after-the-largest-bacteri` 的 09-26 stem 是 09-27 stem 的 **prefix** → substring 命中。
+  但兩者是**不同推文**（status id `2103793322934370742` vs `2104059521219834020`），
+  分屬 `## x-note 2026-09-26` 與 `## x-note 2026-09-27` → 09-27 那條**本來就對**。
+
+**修法**（`scratch/vault-link-audit.py`）：
+1. 比對**完整 target path**（不是 stem substring）；
+2. 加 **section 日期守門**：link 所在 section 的日期必須與**原 stem** 的日期相符
+   （**不是**與 12-02 target 的日期相符——否則合法的 sibling row 會被誤判）。
+修完 → STILL LIVE = 0，獨立 date-prefix 掃描 = 0。
+
+**預防**：
+1. **archive / 退役判定必須用 path segment，不能用 raw substring**。
+2. **同名候選不唯一時保留死鏈，不要用 mtime 挑**。
+3. **消歧優先用「同一索引檔裡既有的 live 連結」**（檔案裡的事實，不是猜測）。
+4. **audit / checker 的結論必須先驗證工具本身**——照著假陽性去「修」會把**已經正確**的連結改錯。
+5. **判定「某筆記不存在」前，用 `git rev-list --all --objects` 反查物件庫**（Pattern YYY 沿用）。
+
+## 附：2026-12-05 04:00 UTC run 新增參考
+
+- **[references/skill-index-2026-12-05-session.md](references/skill-index-2026-12-05-session.md)** — 第三十四 run（/home/pigo，04:00 UTC）。**新 Pattern SSSS：archive 判定必須用 path segment**——`is_archive()` 用 raw substring 比對 `'04_AI-Engineering-Tools/'`，導致**活的** `08-Learning/04_AI-Engineering-Tools/x-note/<file>.md` 被誤判為 archive → active pool 恆空 → mtime tiebreak → 選到**已退役的 root 鏡像**（425 檔殭屍鏡像）；同 bug 亦誤判 `99-transcripts/`（活的 52 檔逐字稿區）。修法三項：① archive 判定改 segment 精確比對（`ARCHIVE_SEGMENTS` 逐 segment + `RETIRED_ROOT_ZONES` 只看第一段，取自 `12-Meta/vault-structure.md`「Retired Root Zones」）；② **多個 live 候選 = 歧義 → 保留死鏈不猜**（mtime 與「link 指哪一篇」無關，指錯比死鏈更糟）；③ **sibling-link 消歧**——同檔內既有的 live 連結是檔案裡的事實，不是 timestamp 猜測。**Pattern SSSS-2：audit 工具本身有假陽性**——12-04 交接的「live 5」實為 0：① stem substring 比對（`"2026-12-03_News-Update"` 是活連結 `"2026-12-03_News-Update.md"` 的 substring）；② 缺 section 守門且 09-26/09-27 stem 互為 prefix（實為不同推文，`2103793322934370742` vs `2104059521219834020`，分屬不同 section）。修法：比對完整 target path + section 日期守門（比**原 stem** 日期，不是 12-02 target 日期）。**教訓：audit/checker 結論必須先驗證工具本身，照著假陽性去修會把已經正確的連結改錯。**本輪實修：Vault `16bbe255e`（1 檔 / 7 ins / 7 del，零刪除）——5 筆 exact + Dogi1313（舊指退役鏡像）+ 索羅斯（sibling-link）；7/7 目標存在、行數不變（4,499）、重跑 idempotent、四個受管索引檔死鏈 **8 → 1**。其餘量測：Vault 0/1（未 push）、stash 2 筆（`stash@{1}` 資料遺失證據，絕不可 drop）、fsck 0 missing / 137 dangling（28 commit / 77 tree / 32 blob，全保留未 gc）、磁碟 50G avail (77%)、`sync-check.py` CLEAN ×2、SKILL.md 五份 md5 全等 `13d502419c4f9106ca7b0188ed188bf6`、Skill_Index 762 七項全綠、collision 656/4/4/**0 AMBIG**、mojibake 15,035 檔 **0 hits**、cron output 清理 17 檔 / 372.7 KB、備份 `hermes-backup-20261205_000018.tar.gz`（114 MB / 12,583 筆 / memory 三軌 + `.env`×6 + plugins + kanban.db）通過、每小時 `33f50df6ac6b` exit 0、canonical `locked: true` 未被 curator 封存（Pattern BBBB 防護有效）。**新上呈**：`openclaw cron 32b14abf`（Weekly Vault Defrag）**error (3x)，根因是 minimax Token Plan 402 billing，非 vault 問題**——需 Pigo 處理額度，否則每週 defrag 持續失敗。

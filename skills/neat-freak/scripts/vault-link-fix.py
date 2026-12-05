@@ -31,9 +31,74 @@ ARCHIVE_MARKERS = (
     'source-digests/', '12-Meta/backups/',
 )
 
+# ---------------------------------------------------------------------------
+# Pattern SSSS (2026-12-05): archive detection must match PATH SEGMENTS,
+# not raw substrings.
+#
+# The old ARCHIVE_MARKERS list used raw substrings like '04_AI-Engineering-Tools/'
+# and 'Skills-Library/'. Because those markers are matched ANYWHERE in the
+# relative path, a LIVE note under
+#   08-Learning/04_AI-Engineering-Tools/x-note/<file>.md
+# was classified as "archive" -- the substring '04_AI-Engineering-Tools/'
+# occurs inside '08-Learning/04_AI-Engineering-Tools/'.
+#
+# Consequence: for every candidate set where ALL members live under
+# 08-Learning/04_AI-Engineering-Tools/, the active pool was empty and the
+# resolver fell through to `pool = list(cands)` and then to an mtime tiebreak
+# -- which picked the RETIRED root mirror
+# 04_AI-Engineering-Tools/x-note/<file>.md (a 425-file stale mirror).
+#
+# Measured on 2026-12-05: the Dogi1313 link resolved to the retired mirror
+# instead of the live 08-Learning copy. `99-transcripts/` had the same bug:
+# '09-Article-Notes/99-transcripts/' is an ACTIVE transcript area (52 .md,
+# actively written), but was treated as archive.
+#
+# Fix: match archive zones by exact PATH SEGMENT, and treat only genuinely
+# retired roots / zones as archive. '08-Learning/...' is always active.
+# ---------------------------------------------------------------------------
+
+# Directory names that mark an ARCHIVE / RETIRED zone wherever they appear.
+ARCHIVE_SEGMENTS = {
+    '04-Archive',
+    'source-retired',
+    'duplicate-source-retired',
+    'retired-learning-root',
+    'root-folder-retirements',
+    'source-digests',
+    'inbox-dedup',
+    'score-batch',
+    'title-dup',
+    'xnotes-unclassified',
+    'x-note-legacy-2026-06-13',
+    'legacy-root-AI',
+    'legacy-root-04_AI-Engineering-Tools',
+    '.claude',
+    '.codex',
+}
+
+# Retired ROOT-level zones (per 12-Meta/vault-structure.md "Retired Root Zones").
+RETIRED_ROOT_ZONES = {
+    '04_AI-Engineering-Tools',   # stale root mirror of 08-Learning/04_AI-Engineering-Tools
+    'Skills-Library',            # retired root copy of the skill library
+    'X-Notes',                   # retired 2026-10-31
+    'CodexDocs', 'Daily', 'AI', 'study', 'PigoVault', 'NousResearch',
+}
+
 
 def is_archive(rel):
-    return any(m in rel for m in ARCHIVE_MARKERS)
+    """True when `rel` lives in an archive / retired zone.
+
+    Segment-exact: '08-Learning/04_AI-Engineering-Tools/x-note/x.md' is ACTIVE
+    even though it contains the substring '04_AI-Engineering-Tools'.
+    """
+    parts = rel.split('/')
+    for p in parts:
+        if p in ARCHIVE_SEGMENTS:
+            return True
+    # Retired root zones: only when they are the TOP-level directory.
+    if parts and parts[0] in RETIRED_ROOT_ZONES:
+        return True
+    return False
 
 
 def strip_prefix(s):
@@ -98,7 +163,7 @@ def numeric_id(name):
     return m.group(1) if m else None
 
 
-def resolve(raw):
+def resolve(raw, sib=None):
     """Return (relpath, reason) for a dead link target, or (None, reason)."""
     bn = os.path.basename(raw)
     bn = bn[:-3] if bn.endswith('.md') else bn
@@ -106,12 +171,16 @@ def resolve(raw):
     old_id = numeric_id(bn)
 
     def pick(cands):
-        """Prefer active (non-archive) candidates; then newest mtime.
+        """Resolve to a UNIQUE active candidate, or None.
 
-        HARD GUARD: if the dead link carries a numeric id, only a candidate
-        with the SAME id may be chosen. Truncated titles can collide across
-        different tweets -- pointing at the wrong note is worse than leaving
-        the link dead.
+        HARD GUARD 1 (numeric id): if the dead link carries a numeric id, only
+        a candidate with the SAME id may be chosen. Truncated titles can
+        collide across different tweets -- pointing at the wrong note is worse
+        than leaving the link dead.
+
+        HARD GUARD 2 (Pattern SSSS): among multiple live candidates the
+        choice is ambiguous -> return None. An mtime tiebreak is a guess;
+        the newer mtime has nothing to do with which note the link meant.
         """
         if not cands:
             return None
@@ -124,8 +193,14 @@ def resolve(raw):
         pool = active or list(cands)
         if len(pool) == 1:
             return pool[0]
-        pool.sort(key=lambda p: os.path.getmtime(os.path.join(ROOT, p)), reverse=True)
-        return pool[0]
+        # Pattern SSSS (2026-12-05): an mtime tiebreak among MULTIPLE live
+        # candidates is a guess, not a resolution. Two distinct notes can share
+        # a basename (e.g. 18-Wealth/Finance/... and 03-Resources/Finance/...
+        # both hold '2026-10-21_KAW_索羅斯1997台灣金融風暴.md'), and the newer
+        # mtime has nothing to do with which one the link meant. Pointing at
+        # the wrong note is worse than leaving the link dead.
+        # => Only pick when the candidate set is unambiguous.
+        return None
 
     # 1) exact basename (ignoring date/arxiv prefix + punctuation)
     hits = by_norm.get(k)
@@ -143,8 +218,23 @@ def resolve(raw):
                 if len(stripped) == 1:
                     hits = stripped
                 else:
+                    # Ambiguous by date -> try the sibling-link disambiguation
+                    # before giving up (Pattern SSSS).
+                    if sib:
+                        rel, reason = resolve_sibling(bn, sib)
+                        if rel is not None:
+                            return (rel, reason)
                     return (None, 'date-guard')
-        return (pick(sorted(hits)), 'exact')
+        chosen = pick(sorted(hits))
+        if chosen is None:
+            # Multiple live candidates share this basename -> disambiguate via
+            # a unique live sibling link in the same file (Pattern SSSS).
+            if sib:
+                rel, reason = resolve_sibling(bn, sib)
+                if rel is not None:
+                    return (rel, reason)
+            return (None, 'exact')
+        return (chosen, 'exact')
 
     # 2) target title is a truncation of the real filename
     hits = [kk for kk in norm_keys if kk.startswith(k) and len(kk) > len(k)]
@@ -168,11 +258,57 @@ def resolve(raw):
             if chosen is None:
                 return (None, 'id-guard')
             return (chosen, 'date-drift')
+
+    # 4) ambiguous basename -> disambiguate via a unique LIVE sibling link
+    # already present in the same index file (Pattern SSSS).
+    if sib:
+        rel, reason = resolve_sibling(bn, sib)
+        if rel is not None:
+            return (rel, reason)
     return (None, 'unresolvable')
 
 
 MD_LINK = re.compile(r'(\[[^\]]*\]\(\s*<?)([^)>]+?)(>?\s*\))')
 WIKI_LINK = re.compile(r'(\[\[)([^\]|]+?)((?:\|[^\]]*)?\]\])')
+
+
+def sibling_targets(text, file_rel):
+    """Map normalized stem -> set of LIVE link targets already used in this file.
+
+    Pattern SSSS (2026-12-05): when two distinct notes share a basename, the
+    index file itself usually disambiguates them -- one copy is already
+    linked with a full path elsewhere in the same file. If exactly ONE live
+    sibling link points at one of the ambiguous candidates, that is the
+    intended target, and it is a fact read from the file (not an mtime guess).
+
+    Returns {norm_stem: set(live_relpaths)}.
+    """
+    out = collections.defaultdict(set)
+    d = os.path.dirname(file_rel)
+    for m in list(MD_LINK.finditer(text)) + list(WIKI_LINK.finditer(text)):
+        raw = m.group(2).strip().split('#')[0].split('|')[0].strip()
+        if not raw or raw.startswith(('http://', 'https://', '#', 'mailto:')):
+            continue
+        p1 = os.path.normpath(os.path.join(ROOT, raw))
+        p2 = os.path.normpath(os.path.join(ROOT, d, raw))
+        hit = next((p for p in (p1, p1 + '.md', p2, p2 + '.md') if os.path.exists(p)), None)
+        if hit is None:
+            continue
+        rel = os.path.relpath(hit, ROOT)
+        stem = os.path.basename(rel)[:-3] if rel.endswith('.md') else os.path.basename(rel)
+        out[norm(stem)].add(rel)
+    return out
+
+
+def resolve_sibling(stem, sib):
+    """Resolve an ambiguous stem via a unique live sibling link in the file.
+
+    Returns (relpath, reason) or (None, 'ambiguous-sibling').
+    """
+    cands = sib.get(norm(stem))
+    if not cands or len(cands) != 1:
+        return (None, 'ambiguous-sibling')
+    return (next(iter(cands)), 'sibling-link')
 
 
 def rel_for(rel, mode, file_rel):
@@ -197,6 +333,10 @@ def main():
         original = open(full, encoding='utf-8').read()
         text = original
         file_dir = os.path.dirname(file_rel)
+        # Pattern SSSS: live sibling links in this file disambiguate duplicate
+        # basenames. Computed from the ORIGINAL text so it is stable across
+        # the rewrite pass.
+        sib = sibling_targets(original, file_rel)
 
         def fix_md(m):
             target = m.group(2).strip()
@@ -209,7 +349,7 @@ def main():
             p2 = os.path.normpath(os.path.join(ROOT, file_dir, raw))
             if any(os.path.exists(p) for p in (p1, p1 + '.md', p2, p2 + '.md')):
                 return m.group(0)
-            rel, reason = resolve(raw)
+            rel, reason = resolve(raw, sib)
             if rel is None:
                 total_skipped[reason] += 1
                 if len(skipped_examples[reason]) < 6:
@@ -229,7 +369,7 @@ def main():
             p2 = os.path.normpath(os.path.join(ROOT, file_dir, raw))
             if any(os.path.exists(p) for p in (p1, p1 + '.md', p2, p2 + '.md')):
                 return m.group(0)
-            rel, reason = resolve(raw)
+            rel, reason = resolve(raw, sib)
             if rel is None:
                 total_skipped[reason] += 1
                 if len(skipped_examples[reason]) < 6:
