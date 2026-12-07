@@ -66,9 +66,11 @@ Hermes backup、Vault 死鏈 / regression 掃描、dangling 物件驗證。
   **上游無同名檔 → 無跨主機撞名**。
 
 ### ⚠️ 未完成 / 未處理
-- **三個 repo 的 commit 全部未 push**（本 job 規則：commit 後待檢查再推）。
-- OpenClaw workspace：分支 `neat-freak-2026-11-30` 對 `origin/neat-freak-2026-11-30` = **0/1**（`1e02353` 未 push）；
-  對 `origin/master` = **1/11**（已分岔，不可合 master）。
+- **三個 repo 的 commit 全部未 push**（本 job 規則：commit 後待檢查再推）。最終狀態：
+  - Vault `106c6247a`（0/1）
+  - Agent repo `71e071ddc9` + `7c118b592c` + **本輪 `77e383d1d0`**（0/3）
+  - OpenClaw workspace `1e02353` + **本輪 `bc0bb83`**（對 `origin/neat-freak-2026-11-30` = 0/2；對 `origin/master` = 1/11，已分岔，不可合 master）
+- **三個 `git push --dry-run` 全為乾淨 fast-forward**（無 force、無 rejected）。
 - `reverse-sync-check.py` → REPO-ONLY **105** / FORWARD-DRIFT **342**（16:00 輪為 107 / 342，屬結構代際差）。
 - 全 vault **11,415 條既有 path 型死鏈積壓**（沿用 16:00 輪 Decision #4，本輪未擴大處理範圍）。
 - **34 個 reference 檔未被 SKILL.md 附錄列入**（146 檔中 112 檔有附錄條目）→ 屬**上游既有狀態**
@@ -133,12 +135,11 @@ SKILL.md            : 3,576 行 / 附錄 112 條 / 四份 md5 全等
 
 1. **Vault `106c6247a` 是否 push** —— 227 檔 link target 修復，**零檔案刪除**、零內容損失、CRLF 保留、
    死鏈 −2,768、FF-safe、dry-run 乾淨。**建議 push**（不 push 則下次 merge 會再撞）。
-2. **Agent repo `71e071ddc9` + `7c118b592c` 是否 push** —— 前者修 index 漂移（10 ins / 9 del），
-   後者只含 SKILL.md 附錄 + session reference（**0 deletions**）。**建議 push**。
-3. **OpenClaw workspace 分支 `neat-freak-2026-11-30` 是否 push** —— 0/1（`1e02353`）。
+2. **Agent repo `71e071ddc9` + `7c118b592c` + `77e383d1d0` 是否 push** —— 前者修 index 漂移（10 ins / 9 del），
+   中者只含 SKILL.md 附錄 + session reference（**0 deletions**），後者為本輪三個 Pattern + session reference
+   （4 檔 / 536 ins / **0 deletions**）。**建議 push**。
+3. **OpenClaw workspace 分支 `neat-freak-2026-11-30` 是否 push** —— 0/2（`1e02353` + 本輪 `bc0bb83`）。
    **建議 push 該分支，絕不合 master**（master 已分岔 1/11）。
-4. **本輪新增的三個 Pattern 是否 commit + push** —— 已寫入 canonical + 三份副本，
-   下一輪需在 Agent repo commit（見 Next Action #4）。**建議一併 push**。
 5. **`33f50df6ac6b` 每小時 job 的 `last_status` 仍顯示 error** —— 根因已修（canonical 補回 2 個 script），
    本輪實測 exit 0，但 `jobs.json` 的 `last_status` 要等**下一次排程**才刷新。
    **建議**：不需動作，等 12-08 02:00 UTC 那輪自然轉綠；若仍紅再查。
@@ -193,8 +194,8 @@ SKILL.md            : 3,576 行 / 附錄 112 條 / 四份 md5 全等
 1. **Pigo 裁決 Vault `106c6247a` 是否 push**（Decision #1）——建議 push。
 2. **Pigo 裁決 Agent repo `71e071ddc9` + `7c118b592c` 是否 push**（Decision #2）——建議 push。
 3. **Pigo 裁決 workspace 分支 `neat-freak-2026-11-30` 是否 push**（Decision #3）——建議 push，**不合 master**。
-4. **下一輪在 Agent repo commit 本輪三個 Pattern + `skill-index-2026-12-07b-session.md`**
-   （已在 canonical / workspace / repo-root 三處寫好並驗 md5 一致）→ commit 後待裁決 push。
+4. **本輪三個 Pattern + `skill-index-2026-12-07b-session.md` 已 commit**（Agent repo `77e383d1d0` /
+   workspace `bc0bb83`），待裁決 push。
 5. **Pigo 處理 OpenClaw cron `31f0439f` 的 timeoutSeconds 與 minimax billing**（Decision #6）。
 6. **下一輪 neat-freak 重跑重點**：
    (a) canonical `~/.hermes/skills/neat-freak/` 是否仍存在 + curator lock 在位；
