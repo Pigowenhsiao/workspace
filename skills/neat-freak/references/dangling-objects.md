@@ -81,6 +81,50 @@ git gc --prune=now
 - 需要發布乾淨 tarball / docker image：執行徹底清理
 - 看到 dangling blob 很多：可能是 `git clone --depth` 淺 clone 的殘留，正常
 
+## ⚠️ locale 陷阱：`grep "dangling"` 在非英文 locale 會回傳 0（假乾淨）
+
+**這是 2026-12-08 在 `/home/pigo` 實測到的真 bug。**
+
+`git fsck` 的輸出會**跟隨 `LC_ALL` / `LANG` 本地化**。本機 `LANG=zh_TW.UTF-8`，
+git 輸出中文「懸空 commit / 懸空 tree / 懸空 blob」，
+於是本文件／SKILL.md／過往 session 記載的這條標準指令：
+
+```bash
+git fsck --full 2>&1 | grep "dangling"   # ❌ 在 zh_TW locale 永遠回傳 0
+```
+
+**回傳 0 但 repo 其實有 18 個 dangling 物件 → 假乾淨（false clean）。**
+
+**實測對照（同一個 repo、同一個 commit、同一個 fsck）**：
+
+| locale | 指令 | 結果 |
+|--------|------|------|
+| `LC_ALL=C` | `git fsck --full 2>&1 \| grep -c "dangling"` | **18** |
+| `LC_ALL=zh_TW.UTF-8`（本機預設） | 同上 | **0** ❌ |
+| `LC_ALL=zh_TW.UTF-8` | `git fsck --full 2>&1 \| head -3` | `懸空 commit 2149f0198f…` |
+
+### 正確寫法（三選一，都要能跨 locale）
+
+```bash
+# 選項 A（最保險）：強制英文 locale
+LC_ALL=C git fsck --full 2>&1 | grep -cE "dangling"
+
+# 選項 B：用 exit code 當主要判據，不靠文字比對
+git fsck --full > /tmp/fsck.txt 2>&1
+grep -cE "dangling|懸空" /tmp/fsck.txt
+
+# 選項 C：直接用物件庫層級的驗證（完全不依賴 fsck 的文字輸出）
+git count-objects -v          # 期望 count: 0 / garbage: 0
+```
+
+**本文件的「驗證是否乾淨」段落與 `scripts/git-dangling-cleanup.sh` 一律以 `LC_ALL=C` 執行**，
+避免在不同 locale 的主機（`/home/pigo` zh_TW vs `/home/x` en_US）得到不一致的結論。
+
+**通則**：**任何用文字比對 git 輸出的稽核指令，都必須固定 locale**，
+否則同一份 script 在兩台主機上會給出相反的「乾淨 / 不乾淨」判定。
+這與 Pattern LLLL（共用文件不得含主機特定值）是同一類問題的另一個面向：
+**共用文件不得含主機特定 locale 假設**。
+
 ## 驗證是否乾淨
 
 ```bash

@@ -32,9 +32,11 @@ echo "[dangling-cleanup] Step 2: garbage collect with aggressive prune..."
 git gc --aggressive --prune=now
 
 echo "[dangling-cleanup] Step 3: verify with fsck..."
-if git fsck --full --no-progress 2>&1 | grep -q "dangling"; then
+# LC_ALL=C is REQUIRED: git localizes fsck output ("dangling" -> "懸空" under zh_TW),
+# so a plain grep -q "dangling" silently reports "clean" on non-English locales.
+if LC_ALL=C git fsck --full --no-progress 2>&1 | grep -q "dangling"; then
     echo "[dangling-cleanup] WARN: dangling objects still present after cleanup"
-    git fsck --full --no-progress 2>&1 | grep "dangling"
+    LC_ALL=C git fsck --full --no-progress 2>&1 | grep "dangling"
     exit 1
 else
     echo "[dangling-cleanup] OK: no dangling objects"

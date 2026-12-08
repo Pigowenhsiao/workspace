@@ -3571,6 +3571,86 @@ def is_archive(rel): return any(m in rel for m in ARCHIVE_MARKERS)
 3. 沿用既有機制（11-12c / 12-02）：第二 run 版本另存 `日期b-session.md`，第一 run 留 `日期-session.md`，
    **兩版並存、零刪除**。
 
+## Pattern BBBBB（2026-12-08 04:00 UTC 初發現）：`git fsck` 輸出跟隨 locale 本地化 —— `grep "dangling"` 在非英文 locale 回傳 0（假乾淨）
+
+**這是本輪實測到的真 bug，且已污染多輪歷史結論。**
+
+`git fsck --full` 的輸出文字會**跟隨 `LC_ALL` / `LANG` 本地化**。
+`/home/pigo` 的 `LANG=zh_TW.UTF-8` → git 輸出中文 **「懸空 commit / 懸空 tree / 懸空 blob」**，
+於是 SKILL.md 與 `references/dangling-objects.md` 多處記載的標準指令：
+
+```bash
+git fsck --full 2>&1 | grep "dangling"   # ❌ 在 zh_TW locale 永遠回傳 0
+```
+
+**回傳 0，但 repo 其實有 18 個 dangling 物件 → 假乾淨（false clean）。**
+
+**同一個 repo、同一個 commit、同一個 fsck 的 locale 對照（2026-12-08 實測）**：
+
+| locale | 指令 | 結果 |
+|--------|------|------|
+| `LC_ALL=C` | `git fsck --full 2>&1 \| grep -cE "dangling"` | **18** |
+| `LC_ALL=zh_TW.UTF-8`（本機預設） | 同上 | **0** ❌ |
+| `LC_ALL=zh_TW.UTF-8` | `git fsck --full 2>&1 \| head -3` | `懸空 commit 2149f0198f…` |
+
+**歷史影響**：12-07 輪報「17 dangling」、更早多輪報「fsck 完全無輸出」——
+本輪實測 Vault 實際有 **18 個** dangling（8 commit / 7 tree / 3 blob）。
+過往的「17」與「0」很可能混入了 locale 口徑誤差。**dangling 數字不可跨輪比較**（既有通則）
+之外，還要加上：**必須先固定 locale 才能取數**。
+
+**通則**：
+1. **任何用文字比對 git 輸出的稽核指令，都必須固定 locale** —— 一律 `LC_ALL=C`。
+   同一份 script 在兩台主機（`/home/pigo` zh_TW vs `/home/x` en_US）會給出相反的「乾淨 / 不乾淨」判定。
+2. 更穩的做法：**用物件庫層級的驗證代替文字比對**（`git count-objects -v` 期望 `count: 0` / `garbage: 0`），
+   完全不依賴 fsck 的文字輸出。
+3. 若非要用文字比對，**寫成 `grep -cE "dangling|懸空"`** 雙語，或 `LC_ALL=C` 前綴。
+4. 這是 **Pattern LLLL（共用文件不得含主機特定值）的 locale 面向**：
+   **共用文件不得含主機特定 locale 假設**。
+
+**已修復**：
+- `references/dangling-objects.md` → 新增「locale 陷阱」段落（含對照表與三種正確寫法）
+- `scripts/git-dangling-cleanup.sh` → Step 3 驗證改為 `LC_ALL=C git fsck --full … | grep -q "dangling"`
+
+## Pattern CCCCC（2026-12-08 04:00 UTC 初發現）：第三方排程器的批次搬移會在工作樹留下大量 ` D`，必須用 URL 存活檢查而非檔名比對判定資料遺失
+
+本輪 Vault 工作樹出現 **700 筆變更**（329 ` D` + 276 `??` + 95 ` M`），
+全部集中在 `00-Inbox/` → `08-Learning/<分類>/` 的搬移。**第一時間看起來像「329 檔被刪除」。**
+
+**但這不是刪除，是 `33741928dfc8`（Vault 00-Inbox 每日合成）與 inbox-triage 的批次搬移。**
+判定路徑（不可省略任何一步）：
+
+```
+1. status 統計         → 329 D / 276 ?? / 95 M，並做目錄分布（全部 D 都在 00-Inbox/）
+2. 目錄 mtime 佐證      → 00-Inbox mtime = 搬移當刻（02:25），磁碟只剩 index/STATUS_ALL/log
+3. 找執行者證據         → 12-Meta/states/sorter.md 的 frontmatter：
+                           last-run: "2026-12-08" / filed-count: 251 / deleted-count: 69
+4. 讀執行者的 decision trail / digest → 確認「69 份是去重合併，來源 URL 已保留」
+5. ★ 逐檔存活檢查       → 對 329 檔逐一取 HEAD 版 source_url，在全 vault 建 URL 索引後查詢
+6. 結論                → 329 檔中 326 檔的 source_url 在 vault 內有存活位置；
+                          剩下 3 檔（1 份 finance-cron-summary + 2 份 transcript）也各自有對應搬移位置
+```
+
+**關鍵教訓（兩個容易踩的坑）**：
+
+1. **不能用「檔名相同」當存活判據** — 搬移後檔名通常**不變**（basename 相同、只換父目錄），
+   所以 `find **/<basename>` 會命中搬移後的檔案；**但去重合併的 69 檔會「命中」只是因為同 URL 的
+   canonical 檔也含同一個 URL** —— 這是**正確**的存活證據，不是「檔案沒搬」。
+   **真正該查的是「source_url 是否還存在於 vault 某處」**。
+2. **不要用「basename 找得到」和「URL 找得到」混為一談** — 兩者回答不同問題：
+   basename 回答「檔案搬走了嗎」，URL 回答「這份內容還在嗎」。**後者才是資料遺失的判準。**
+
+**通則**：
+1. `git status` 的 ` D` **永遠不能直接判成資料遺失**（既有 MEMORY `[P2][2026-11-12]` 已記同一結論，
+   本輪再驗一次並補上「URL 存活檢查」這個可重複執行的標準流程）。
+2. 判定「資料遺失」必須用**內容層指標**（source_url / arXiv ID / 唯一長句）做存活檢查，
+   並且**逐檔報告**（本輪 329 檔全查），不要抽樣。
+3. 批次搬移後，**執行者的 state 檔（`12-Meta/states/sorter.md`）與外部備份目錄**是查證的關鍵證據，
+   應在報告裡連帶引用。
+
+## 附：2026-12-08 04:00 UTC run 新增參考
+
+- **[references/skill-index-2026-12-08-session.md](references/skill-index-2026-12-08-session.md)** — 第三十九 run（/home/pigo，04:00 UTC）。**實質修復輪**（非複驗輪）。**兩個真實 bug 被找出並修掉**：① **Pattern BBBBB：`git fsck` 輸出跟隨 locale 本地化** —— `LC_ALL=zh_TW.UTF-8` 下 git 輸出「懸空」，導致 `grep "dangling"` **永遠回傳 0 → 假乾淨**；同一 repo 實測 `LC_ALL=C` = **18**、`zh_TW` = **0**。已修 `references/dangling-objects.md`（新增 locale 陷阱段）與 `scripts/git-dangling-cleanup.sh`（Step 3 加 `LC_ALL=C`）。② **AGENTS.md 兩處 Skill_Index 數字腐敗**（`760` → 權威值 **764**）。**Vault 700 筆變更已確認為批次搬移、零資料遺失**（329 ` D` 全部是 `00-Inbox/` → `08-Learning/` 搬移／去重合併；逐一 source_url 存活檢查，329/329 全有對應存活位置）。**量測值**：Vault 0/1（`c51489654` 未 push，FF-safe）、`git fsck --full` **18 dangling**（8 commit / 7 tree / 3 blob）逐一 `git cat-file -t` → **missing = 0**、stash **3 筆完整保留**、磁碟 **80G avail (62%)**；Skill_Index **764 rows / 8 sections ALL CLEAN**、`verify-patch` MATCH、collision **662/4/4/0 AMBIG**、mojibake **15,204 檔 0 hits**、`sync-check` CLEAN、SKILL.md 三份 md5 全等 `5fb48821…`（3,576 行）、references **146×3**、scripts **13×3**；記憶三軌 P0/P2 IDENTICAL（P1 為 Pattern MMMM 設計的並陳超集）；cron output 清理 **15 檔 / 357.7 KB**；備份 `hermes-backup-20261208_000034.tar.gz`（**12,667 筆** / memory 三軌 + `.env`×8）；`nf-prefix-repair.py --plan` → 19,147 檔 / **0 needing repair**；`vault-link-audit.py` → A=5（12-02 歷史爭議）/ B=0 / C=0；hourly `33f50df6ac6b` **exit 0**（last_status 已轉 ok）。**未處理**：三 repo commit 全未 push（待裁決）、全 vault 11,415 條既有 path 型死鏈積壓、reverse-sync FORWARD-DRIFT 342 檔、34 個 reference 未列入附錄（上游基線同樣 34/144，非本輪造成）。
+
 ## 附：2026-12-07 17:00 UTC run 新增參考
 
 - **[references/skill-index-2026-12-07b-session.md](references/skill-index-2026-12-07b-session.md)** — 第三十八 run（/home/pigo，17:00 UTC）。**複驗輪**：前一輪（16:00）的 commit 仍未 push，本輪只驗不推。**五 Phase 全綠**：三 repo 狀態（Vault 0/1 / Agent 0/2 / workspace 0/1）、記憶三軌（P0/P2 IDENTICAL、P1 為 Pattern MMMM 設計的並陳超集）、skill 多副本（SKILL.md 四份 md5 全等 `80657be8…`、references **145×3**、scripts **13×3**、`sync-check` CLEAN、`skill-index-check` **764 rows ALL CLEAN**、collision **662/4/4/0 AMBIG**、mojibake **15,185 檔 0 hits**）、cron/備份（tarball `hermes-backup-20261207_000042.tar.gz` 12,591 筆 / retention 0 檔待清 / 磁碟 47G 78%）、**Vault 掃描（`nf-prefix-repair.py --plan` → 19,408 檔 / **0 needing repair / 0 rewritten → 重複前綴 regression 未復發**；`vault-link-audit.py` → A=5（12-02 歷史爭議）/ B=0 / C=0）**。**補做前輪遺留的 `git fsck --full`** → **17 dangling 物件，逐一 `git cat-file -t` → missing = 0**（全部仍在磁碟，不清）。**本輪三個新 Pattern**：① **Pattern YYYYY：cron `last_status` 有滯後期** —— 根因（canonical 缺 2 script）16:00 輪已修、本輪實測 hourly script **exit 0**，但 `jobs.json` 的 `last_status` 仍 error（只在下次排程刷新）→ **判定健康度必須「實測 exit code + 產物存在性」雙證，不可信 registry 燈號**；反向操作（刪掉正當的 `crlf_safe.py` / `guards.py` 讓燈號變綠）危險性遠高於延遲 12 小時。② **Pattern ZZZZZ：稽核腳本的歷史快照來源會讓 audit 對新 regression 免疫** —— `vault-link-audit.py` (A) 段只比對 12-02 commit `4f859b165` 的差異 → 永遠只報那次爭議（A=5），對 12-07 新 regression 無感；守門必須多條獨立路徑且確認輸入是「當前現況」還是「歷史快照」。③ **Pattern AAAAA：跨主機 reference 撞車必須在 commit 前 `git fetch` + `git ls-tree -r origin/main` 查 upstream** —— 本輪 `12-07b-session.md` 上游無同名檔 → 避免 11-12 / 12-02 的 add/add conflict；檔名一律日期 + 字母後綴。**未處理**：三 repo commit 全未 push（待裁決）、全 vault 11,415 條既有 path 型死鏈積壓、reverse-sync FORWARD-DRIFT 342 檔、34 個 reference 未列入 SKILL.md 附錄（上游基線同樣 34/144，**非本輪造成**）、OpenClaw cron `31f0439f` 連續兩輪 timeout（04:00 = billing 402 待 Pigo；16:00 = 3600 秒收尾超時但工作已完整產出）、Hermes cron `fbb0a9e5147b` / `6ca3edf45d2b` 兩個 error 為跨輪延續。
