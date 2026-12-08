@@ -3647,6 +3647,46 @@ git fsck --full 2>&1 | grep "dangling"   # ❌ 在 zh_TW locale 永遠回傳 0
 3. 批次搬移後，**執行者的 state 檔（`12-Meta/states/sorter.md`）與外部備份目錄**是查證的關鍵證據，
    應在報告裡連帶引用。
 
+## Pattern DDDDD（2026-12-08 16:00 UTC 初發現）：索引漏列 submodule skill 的時序根因 —— 磁碟快照早於收編事件
+
+**現象**：`skills/follow-builders/` 有 `SKILL.md`、被 git 以 **submodule** 追蹤、被運作中的 cron
+（`7c0ef3b50e5a` AI Builders Digest）使用、在 `docs/CRON-COUPLING.md` 有記載 ——
+**但 `Skill_Index.md` 沒有它的 row**。同族的 `skills/darwin-skill/`（submodule）**有列**。
+
+**診斷鏈（可複用）**：
+
+```bash
+# 1. submodule 的 skill 判定不能用 git ls-files -- <path>/SKILL.md（會 fatal）
+git ls-files -- skills/follow-builders/SKILL.md
+#   → fatal: Pathspec 'skills/follow-builders/SKILL.md' is in submodule 'skills/follow-builders'
+git submodule status          # → 列出 submodule 與其 pinned commit
+cat .gitmodules               # → path / url 對照
+
+# 2. 對照索引快照
+python3 -c "import json; d=json.load(open('docs/.index-rebuild/01-disk-inventory.json')); print(len(d['entries']))"
+#   → 605；darwin-skill 有、follow-builders 無
+
+# 3. ★ 關鍵：快照 mtime vs 收編事件日期
+stat -c '%y %n' docs/.index-rebuild/01-disk-inventory.json   # → 2026-08-24 14:13
+git log -1 --format='%h %ad %s' --date=iso -- skills/follow-builders/SKILL.md
+#   → 461ff3cc46 2026-11-25 22:26  phase4: cron coupling inventory + follow-builders orphan copy versioned
+```
+
+**根因**：索引重建用的磁碟快照 mtime = **2026-08-24**，**早於 submodule 收編日 2026-11-25**。
+快照天然漏掃該目錄，後續「增量 repair」沿用同一份舊快照 → **永遠漏列**。
+
+**通則**：
+1. **索引快照的 mtime 必須與收編／搬移事件比對** —— 快照早於事件 → 快照漏掃，
+   後續增量 repair 若不重掃，就會把「漏列」固化。
+2. **submodule 的 skill 判定不要用 `git ls-files -- <path>/SKILL.md`**（fatal），
+   用 `git submodule status` + `.gitmodules` 對照。
+3. **「同族中一個有列、一個沒列」是強訊號** —— darwin-skill 有列而 follow-builders 沒列，
+   這種不對稱比「兩者都沒列」更值得追查。
+4. **索引缺 row 不影響 skill 載入**（Hermes 掃磁碟，不讀 index），
+   但會影響**人查索引找 skill**與**下游文件引用** —— 屬知識層缺口，必須補。
+5. 補列時要同步更新**四個計數**：Summary Active Skills、該 section header、
+   Category Map 該列、api_key breakdown（並跑 `skill-index-check.py` 驗 7/7）。
+
 ## 附：2026-12-08 04:00 UTC run 新增參考
 
 - **[references/skill-index-2026-12-08-session.md](references/skill-index-2026-12-08-session.md)** — 第三十九 run（/home/pigo，04:00 UTC）。**實質修復輪**（非複驗輪）。**兩個真實 bug 被找出並修掉**：① **Pattern BBBBB：`git fsck` 輸出跟隨 locale 本地化** —— `LC_ALL=zh_TW.UTF-8` 下 git 輸出「懸空」，導致 `grep "dangling"` **永遠回傳 0 → 假乾淨**；同一 repo 實測 `LC_ALL=C` = **18**、`zh_TW` = **0**。已修 `references/dangling-objects.md`（新增 locale 陷阱段）與 `scripts/git-dangling-cleanup.sh`（Step 3 加 `LC_ALL=C`）。② **AGENTS.md 兩處 Skill_Index 數字腐敗**（`760` → 權威值 **764**）。**Vault 700 筆變更已確認為批次搬移、零資料遺失**（329 ` D` 全部是 `00-Inbox/` → `08-Learning/` 搬移／去重合併；逐一 source_url 存活檢查，329/329 全有對應存活位置）。**量測值**：Vault 0/1（`c51489654` 未 push，FF-safe）、`git fsck --full` **18 dangling**（8 commit / 7 tree / 3 blob）逐一 `git cat-file -t` → **missing = 0**、stash **3 筆完整保留**、磁碟 **80G avail (62%)**；Skill_Index **764 rows / 8 sections ALL CLEAN**、`verify-patch` MATCH、collision **662/4/4/0 AMBIG**、mojibake **15,204 檔 0 hits**、`sync-check` CLEAN、SKILL.md 三份 md5 全等 `5fb48821…`（3,576 行）、references **146×3**、scripts **13×3**；記憶三軌 P0/P2 IDENTICAL（P1 為 Pattern MMMM 設計的並陳超集）；cron output 清理 **15 檔 / 357.7 KB**；備份 `hermes-backup-20261208_000034.tar.gz`（**12,667 筆** / memory 三軌 + `.env`×8）；`nf-prefix-repair.py --plan` → 19,147 檔 / **0 needing repair**；`vault-link-audit.py` → A=5（12-02 歷史爭議）/ B=0 / C=0；hourly `33f50df6ac6b` **exit 0**（last_status 已轉 ok）。**未處理**：三 repo commit 全未 push（待裁決）、全 vault 11,415 條既有 path 型死鏈積壓、reverse-sync FORWARD-DRIFT 342 檔、34 個 reference 未列入附錄（上游基線同樣 34/144，非本輪造成）。
@@ -3654,3 +3694,7 @@ git fsck --full 2>&1 | grep "dangling"   # ❌ 在 zh_TW locale 永遠回傳 0
 ## 附：2026-12-07 17:00 UTC run 新增參考
 
 - **[references/skill-index-2026-12-07b-session.md](references/skill-index-2026-12-07b-session.md)** — 第三十八 run（/home/pigo，17:00 UTC）。**複驗輪**：前一輪（16:00）的 commit 仍未 push，本輪只驗不推。**五 Phase 全綠**：三 repo 狀態（Vault 0/1 / Agent 0/2 / workspace 0/1）、記憶三軌（P0/P2 IDENTICAL、P1 為 Pattern MMMM 設計的並陳超集）、skill 多副本（SKILL.md 四份 md5 全等 `80657be8…`、references **145×3**、scripts **13×3**、`sync-check` CLEAN、`skill-index-check` **764 rows ALL CLEAN**、collision **662/4/4/0 AMBIG**、mojibake **15,185 檔 0 hits**）、cron/備份（tarball `hermes-backup-20261207_000042.tar.gz` 12,591 筆 / retention 0 檔待清 / 磁碟 47G 78%）、**Vault 掃描（`nf-prefix-repair.py --plan` → 19,408 檔 / **0 needing repair / 0 rewritten → 重複前綴 regression 未復發**；`vault-link-audit.py` → A=5（12-02 歷史爭議）/ B=0 / C=0）**。**補做前輪遺留的 `git fsck --full`** → **17 dangling 物件，逐一 `git cat-file -t` → missing = 0**（全部仍在磁碟，不清）。**本輪三個新 Pattern**：① **Pattern YYYYY：cron `last_status` 有滯後期** —— 根因（canonical 缺 2 script）16:00 輪已修、本輪實測 hourly script **exit 0**，但 `jobs.json` 的 `last_status` 仍 error（只在下次排程刷新）→ **判定健康度必須「實測 exit code + 產物存在性」雙證，不可信 registry 燈號**；反向操作（刪掉正當的 `crlf_safe.py` / `guards.py` 讓燈號變綠）危險性遠高於延遲 12 小時。② **Pattern ZZZZZ：稽核腳本的歷史快照來源會讓 audit 對新 regression 免疫** —— `vault-link-audit.py` (A) 段只比對 12-02 commit `4f859b165` 的差異 → 永遠只報那次爭議（A=5），對 12-07 新 regression 無感；守門必須多條獨立路徑且確認輸入是「當前現況」還是「歷史快照」。③ **Pattern AAAAA：跨主機 reference 撞車必須在 commit 前 `git fetch` + `git ls-tree -r origin/main` 查 upstream** —— 本輪 `12-07b-session.md` 上游無同名檔 → 避免 11-12 / 12-02 的 add/add conflict；檔名一律日期 + 字母後綴。**未處理**：三 repo commit 全未 push（待裁決）、全 vault 11,415 條既有 path 型死鏈積壓、reverse-sync FORWARD-DRIFT 342 檔、34 個 reference 未列入 SKILL.md 附錄（上游基線同樣 34/144，**非本輪造成**）、OpenClaw cron `31f0439f` 連續兩輪 timeout（04:00 = billing 402 待 Pigo；16:00 = 3600 秒收尾超時但工作已完整產出）、Hermes cron `fbb0a9e5147b` / `6ca3edf45d2b` 兩個 error 為跨輪延續。
+
+## 附：2026-12-08 16:00 UTC run 新增參考
+
+- **[references/skill-index-2026-12-08b-session.md](references/skill-index-2026-12-08b-session.md)** — 第四十 run（/home/pigo，16:00 UTC）。**實質修復輪**（非複驗輪）。**兩處索引知識層缺口被修掉**：① **Pattern DDDDD 新增 —— 索引漏列 submodule skill 的時序根因**：`skills/follow-builders/` 是 2026-11-25 收編進 repo 的 git submodule（`461ff3cc46`），其 `SKILL.md` 是真實且活躍的 skill（支撐 cron `7c0ef3b50e5a` AI Builders Digest，`docs/CRON-COUPLING.md` 有記載），**卻從未列入 index** —— 而同族 submodule `skills/darwin-skill/` 有列。根因：索引磁碟快照 `01-disk-inventory.json` mtime = **2026-08-24**，**早於收編日** → 快照漏掃，後續增量 repair 沿用舊快照 → 永久漏列。已補 row（Root-level 區段、字母序、api_key = 可能需要，該 SKILL.md 記載可選的 `TELEGRAM_BOT_TOKEN` / `RESEND_API_KEY` 交付通道），並更新四個計數（Active 764→765、可能需要 196→197、Root-level 156→157、Category Map sum 764→765）。② **Pattern RRR-2 復發**：upstream `bbe119b6b1` 重寫 `skills/llm-wiki/SKILL.md`（18 ins / 335 del）並把 frontmatter `description` 換成中文 v4.0.0 文案，index 的 purpose cell 仍是舊 v3.1.0-darwin 英文版 → 語意補測抓到 1 mismatch，已以 frontmatter 為準改寫（合併優於追加，不新增第二列）。**量測值**：Vault `origin/main...HEAD` = **0/0**、stash **3 筆完整保留**、`LC_ALL=C git fsck --full` → **18 dangling**（8 commit / 7 tree / 3 blob）逐一 `cat-file -t` → **missing = 0**、磁碟 **79G avail (62%)**；工作樹 04:00 輪的 700 筆已收斂（複測為 0）；**併發寫入者 5 個行程 cwd = Vault**（omp / herdr-core）→ 依通則未對 Vault 做任何 commit；Skill_Index **765 rows / 8 sections ALL CLEAN (7/7)**、`verify-patch` MATCH、**雙向比對 disk-only（排除 `_dead-skills`/`_revived`/`*.bak`/`examples/`/`test-fixtures`/`.agents/`）= 0、index-only dangling = 0**、collision **662/4/4/0 AMBIG**、mojibake **15,212 檔 0 hits**、`sync-check` CLEAN、SKILL.md 三份 md5 全等 `99f1884d…`（3,656 行）、references **147×3**、scripts **13×3**；cron **22 個 / 21 ok / 1 error**（`fbb0a9e5147b` 週精讀 error 的 `last_error` 顯示**本輪已寫入 7 篇 Readwise 筆記**、vault 實測 7 檔全在 → **資料層無損失，是 agent 對「完整盤點」的自我要求過高**，非執行失敗）；`nf-prefix-repair.py --plan` → 19,421 檔 / **0 needing repair**；`vault-link-audit.py` → A=5（12-02 歷史爭議）/ B=0 / C=0；hourly `33f50df6ac6b` **exit 0**。**未處理**：三 repo commit 全未 push（待裁決）、全 vault 11,415 條既有 path 型死鏈積壓、reverse-sync FORWARD-DRIFT 342 檔、32 個 reference 未列入附錄（本輪 147 檔中 115 有附錄；上游基線同樣比例，非本輪造成）。
