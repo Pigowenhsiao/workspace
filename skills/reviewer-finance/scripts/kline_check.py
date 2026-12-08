@@ -2,12 +2,24 @@
 """
 K-line + technical indicators sanity check (Step C, 2026-07-10).
 
-Calls stock-sdk bridge to fetch 30 daily bars with MA(5,20) / RSI(14) / MACD,
-then evaluates per-ticker findings about trend consistency.
+Fetches daily bars with MA(5,20) / RSI(14) / MACD, then evaluates per-ticker
+findings about trend consistency.
 
-Adds Check 6 to review_report.py — but the check is opt-in: if kline data is
-unavailable (e.g. unsupported market / API error), findings default to empty
-and review_report proceeds normally with the existing 5 checks.
+Data source (2026-12-08 fix): the stock-sdk v2 US k-line path
+(`sdk.kline.withIndicators` / `klineService.getUSHistoryKline`) resolves to
+eastmoney `push2his.eastmoney.com`, which is NOT reachable from this host
+(TLS `unexpected eof while reading`, both IPv4 and IPv6). `fetch_kline()`
+therefore returned None for every ticker and `check_batch_kline()` returned
+{} — i.e. the K-line check silently produced ZERO findings and the reviewer
+scored a false-clean 100/100 while believing it had checked 12 tickers.
+
+Fix: fetch US daily bars straight from Tencent
+(`web.ifzq.gtimg.cn/appstock/app/usfqkline/get`, the same provider that
+serves the stock-sdk quotes), compute the indicators locally, and keep the
+SDK bridge as a fallback. A ticker whose bars cannot be fetched at all now
+emits a visible WARN finding instead of vanishing silently.
+
+Adds Check 6 to review_report.py — the check is opt-in via --enable-kline.
 
 Returns findings in same shape as review_report.findings:
     [{
@@ -20,10 +32,27 @@ Returns findings in same shape as review_report.findings:
 import asyncio
 import json
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 # Path to the stock-sdk Node bridge (shared with google-finance skill)
 BRIDGE = Path("/home/pigo/.openclaw/workspace/skills/google-finance/lib/node-bridge/stock-sdk-bridge.mjs")
+
+# Tencent US daily K-line endpoint (primary source, see module docstring).
+TENCENT_KLINE_URL = ("https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get"
+                      "?_var=kline_dayqfq&param={symbol},day,,,{limit},qfq")
+
+# Exchange -> Tencent symbol suffix. Probed in order if the primary misses.
+EXCHANGE_SUFFIX = {
+    "NASDAQ": ".OQ",
+    "NYSE": ".N",
+    "NYSEARCA": ".A",
+    "AMEX": ".A",
+    "BATS": ".A",
+    "OTC": ".O",
+}
+SUFFIX_FALLBACK = [".OQ", ".N", ".A", ".O"]
 
 # Tickers that have reliable K-line data via stock-sdk (US 105.X pseudo-symbol format)
 # For non-US or unsupported markets, kline_check returns no findings.
@@ -98,6 +127,119 @@ console.log(JSON.stringify({{ bars: r.map(b => ({{date: b.date, close: b.close, 
         "last_bar": data["bars"][-1] if data["bars"] else None,
         "source": "tencent",
     }
+
+
+def _ema(values: list, period: int) -> list:
+    """Exponential moving average, seeded with the first value."""
+    if not values:
+        return []
+    k = 2 / (period + 1)
+    out = [values[0]]
+    for v in values[1:]:
+        out.append(v * k + out[-1] * (1 - k))
+    return out
+
+
+def _rsi(closes: list, period: int = 14) -> float | None:
+    """Wilder-smoothed RSI. None when there is not enough history."""
+    if len(closes) < period + 1:
+        return None
+    gains, losses = [], []
+    for i in range(1, len(closes)):
+        d = closes[i] - closes[i - 1]
+        gains.append(max(d, 0.0))
+        losses.append(max(-d, 0.0))
+    avg_g = sum(gains[:period]) / period
+    avg_l = sum(losses[:period]) / period
+    for i in range(period, len(gains)):
+        avg_g = (avg_g * (period - 1) + gains[i]) / period
+        avg_l = (avg_l * (period - 1) + losses[i]) / period
+    if avg_l == 0:
+        return 100.0
+    rs = avg_g / avg_l
+    return 100 - 100 / (1 + rs)
+
+
+def _bars_to_last_bar(bars: list, closes: list) -> dict:
+    """Build the same last_bar shape the SDK used to return."""
+    ema12 = _ema(closes, 12)
+    ema26 = _ema(closes, 26)
+    dif = [a - b for a, b in zip(ema12, ema26)]
+    dea = _ema(dif, 9)
+    last = bars[-1]
+    return {
+        "date": last[0],
+        "close": closes[-1],
+        "ma": {"ma5": sum(closes[-5:]) / 5, "ma20": sum(closes[-20:]) / 20},
+        "rsi": {"rsi14": _rsi(closes)},
+        "macd": {"dif": dif[-1], "dea": dea[-1]},
+    }
+
+
+def _fetch_tencent_bars(symbol: str, limit: int) -> list | None:
+    """Fetch raw daily bars from Tencent for one US symbol."""
+    url = TENCENT_KLINE_URL.format(symbol=symbol, limit=limit)
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            raw = resp.read().decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    if "=" in raw[:80]:
+        raw = raw.split("=", 1)[1]
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    for _key, val in (payload.get("data") or {}).items():
+        if not isinstance(val, dict):
+            continue
+        bars = val.get("qfqday") or val.get("day") or []
+        if bars:
+            return bars
+    return None
+
+
+async def fetch_kline_tencent(ticker: str, exchange: str = "NASDAQ",
+                              limit: int = 60) -> dict | None:
+    """Fetch US daily bars + indicators from Tencent (primary source).
+
+    Args:
+        ticker: e.g. "AAPL"
+        exchange: exchange code used to pick the Tencent symbol suffix
+        limit: bars to fetch (>=60 keeps MACD/RSI stable)
+
+    Returns:
+        dict with shape {ticker, bars: [...], last_bar: {...}, source: "tencent"}
+        or None if every candidate symbol failed.
+    """
+    # Need enough bars for MA20 + RSI(14) + a stable MACD.
+    limit = max(limit, 60)
+    primary = EXCHANGE_SUFFIX.get((exchange or "").upper())
+    suffixes = ([primary] if primary else []) + \
+        [s for s in SUFFIX_FALLBACK if s != primary]
+
+    for suffix in suffixes:
+        bars = await asyncio.to_thread(_fetch_tencent_bars, f"us{ticker}{suffix}", limit)
+        if not bars:
+            continue
+        closes = []
+        ok = True
+        for row in bars:
+            try:
+                closes.append(float(row[2]))
+            except (IndexError, TypeError, ValueError):
+                ok = False
+                break
+        if not ok or len(closes) < 20:
+            continue
+        return {
+            "ticker": ticker,
+            "bars": [{"date": b[0], "close": c} for b, c in zip(bars, closes)],
+            "last_bar": _bars_to_last_bar(bars, closes),
+            "source": "tencent",
+        }
+    return None
 
 
 def _evaluate_kline(ticker: str, current_price: float, kline: dict) -> list[dict]:
@@ -178,15 +320,27 @@ def _evaluate_kline(ticker: str, current_price: float, kline: dict) -> list[dict
     return findings
 
 
-async def check_ticker_kline(ticker: str, current_price: float, market: str = "us") -> list[dict]:
-    """Fetch K-line and evaluate for one ticker. Returns findings list (may be empty)."""
+async def check_ticker_kline(ticker: str, current_price: float, market: str = "us",
+                            exchange: str = "") -> list[dict]:
+    """Fetch K-line and evaluate for one ticker. Returns findings list (may be empty).
+
+    Source order: Tencent (primary) -> stock-sdk bridge (fallback).
+    If both fail, a WARN finding is returned so the gap is visible in the
+    verdict instead of the ticker silently disappearing (2026-12-08 fix).
+    """
     if market != "us":
         return []
-    
-    kline = await fetch_kline(ticker, market=market)
+
+    kline = await fetch_kline_tencent(ticker, exchange=exchange or "NASDAQ")
+    if kline is None:
+        kline = await fetch_kline(ticker, market=market)
     if kline is None or not kline.get("last_bar"):
-        # Silently skip on failure — kline check is opt-in
-        return []
+        return [{
+            "severity": "WARN",
+            "ticker": ticker,
+            "rule": "kline_fetch_failed",
+            "message": "K-line data unavailable (Tencent + stock-sdk both failed) — trend check skipped",
+        }]
     
     return _evaluate_kline(ticker, current_price, kline)
 
@@ -211,7 +365,7 @@ async def check_batch_kline(quotes: list[dict]) -> dict[str, list[dict]]:
         market = "us" if exchange.upper() in {"NASDAQ", "NYSE", "NYSEARCA", "AMEX", "BATS", "OTC"} else None
         if not market:
             continue
-        findings = await check_ticker_kline(ticker, price, market=market)
+        findings = await check_ticker_kline(ticker, price, market=market, exchange=exchange)
         if findings:
             out[ticker] = findings
         # Brief delay to avoid hammering the API
@@ -228,9 +382,11 @@ def main():
     args = ap.parse_args()
     
     async def _run():
-        kline = await fetch_kline(args.ticker, market="us")
+        kline = await fetch_kline_tencent(args.ticker, exchange="NASDAQ")
         if kline is None:
-            print(json.dumps({"ticker": args.ticker, "error": "fetch_kline failed"}, indent=2))
+            kline = await fetch_kline(args.ticker, market="us")
+        if kline is None:
+            print(json.dumps({"ticker": args.ticker, "error": "kline fetch failed (tencent + stock-sdk)"}, indent=2))
             return
         last = kline["last_bar"]
         print(json.dumps({

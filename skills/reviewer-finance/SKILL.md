@@ -29,6 +29,12 @@ python3 ~/.openclaw/workspace/skills/reviewer-finance/scripts/review_report.py \
 - `{basename}-review.md` — human-readable verdict
 - `{basename}-review.json` — machine-readable verdict
 
+**Optional flag**: `--enable-kline` adds the K-line trend-consistency check
+(MA5/MA20, RSI(14), MACD) for US tickers. Data comes from Tencent
+`web.ifzq.gtimg.cn/appstock/app/usfqkline/get` (primary) with the stock-sdk
+bridge as fallback — see `scripts/kline_check.py` for why the SDK's own US
+k-line path is not used.
+
 **Exit code**:
 - `0` = PASS (score >= 95, no errors)
 - `1` = FAIL (score < 95 or errors detected)
@@ -46,6 +52,30 @@ python3 ~/.openclaw/workspace/skills/reviewer-finance/scripts/review_report.py \
 **Score formula**: `100 - (suspect_count × 5) - (error_count × 10)`, clamped to `[0, 100]`.
 
 **PASS condition**: score >= 95 AND error_count == 0.
+
+## K-line check (opt-in, `--enable-kline`)
+
+| Rule | Severity | Trigger |
+|------|----------|---------|
+| `kline_rsi_overbought` | SUSPECT | RSI(14) > 75 |
+| `kline_price_far_from_ma20` | SUSPECT | price deviates > 12% from MA20 and RSI does not confirm |
+| `kline_macd_death_cross` | WARN | MACD DIF < DEA (divergence > 0.5) |
+| `kline_ma_bullish` | OK | MA5 > MA20 |
+| `kline_fetch_failed` | WARN | bars unavailable from both sources |
+
+**Data source (2026-12-08 fix)**: the stock-sdk v2 US k-line path
+(`sdk.kline.withIndicators` / `klineService.getUSHistoryKline`) resolves to
+eastmoney `push2his.eastmoney.com`, which is **not reachable from this host**
+(TLS `unexpected eof while reading`, IPv4 and IPv6 alike). `fetch_kline()`
+returned `None` for every ticker and `check_batch_kline()` returned `{}`, so
+the check silently produced **zero findings** and the reviewer scored a
+false-clean 100/100 while believing it had checked 12 tickers.
+
+Fix: fetch US daily bars directly from Tencent (the same provider that
+serves the stock-sdk quotes), compute MA/RSI/MACD locally, keep the SDK
+bridge as fallback, and emit a visible `kline_fetch_failed` WARN when a
+ticker cannot be checked at all — so a missing check can never again look
+like a clean bill of health.
 
 ## LOOP-STATE.md parsing
 
