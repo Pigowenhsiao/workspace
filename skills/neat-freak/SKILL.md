@@ -3695,6 +3695,89 @@ git log -1 --format='%h %ad %s' --date=iso -- skills/follow-builders/SKILL.md
 
 - **[references/skill-index-2026-12-07b-session.md](references/skill-index-2026-12-07b-session.md)** — 第三十八 run（/home/pigo，17:00 UTC）。**複驗輪**：前一輪（16:00）的 commit 仍未 push，本輪只驗不推。**五 Phase 全綠**：三 repo 狀態（Vault 0/1 / Agent 0/2 / workspace 0/1）、記憶三軌（P0/P2 IDENTICAL、P1 為 Pattern MMMM 設計的並陳超集）、skill 多副本（SKILL.md 四份 md5 全等 `80657be8…`、references **145×3**、scripts **13×3**、`sync-check` CLEAN、`skill-index-check` **764 rows ALL CLEAN**、collision **662/4/4/0 AMBIG**、mojibake **15,185 檔 0 hits**）、cron/備份（tarball `hermes-backup-20261207_000042.tar.gz` 12,591 筆 / retention 0 檔待清 / 磁碟 47G 78%）、**Vault 掃描（`nf-prefix-repair.py --plan` → 19,408 檔 / **0 needing repair / 0 rewritten → 重複前綴 regression 未復發**；`vault-link-audit.py` → A=5（12-02 歷史爭議）/ B=0 / C=0）**。**補做前輪遺留的 `git fsck --full`** → **17 dangling 物件，逐一 `git cat-file -t` → missing = 0**（全部仍在磁碟，不清）。**本輪三個新 Pattern**：① **Pattern YYYYY：cron `last_status` 有滯後期** —— 根因（canonical 缺 2 script）16:00 輪已修、本輪實測 hourly script **exit 0**，但 `jobs.json` 的 `last_status` 仍 error（只在下次排程刷新）→ **判定健康度必須「實測 exit code + 產物存在性」雙證，不可信 registry 燈號**；反向操作（刪掉正當的 `crlf_safe.py` / `guards.py` 讓燈號變綠）危險性遠高於延遲 12 小時。② **Pattern ZZZZZ：稽核腳本的歷史快照來源會讓 audit 對新 regression 免疫** —— `vault-link-audit.py` (A) 段只比對 12-02 commit `4f859b165` 的差異 → 永遠只報那次爭議（A=5），對 12-07 新 regression 無感；守門必須多條獨立路徑且確認輸入是「當前現況」還是「歷史快照」。③ **Pattern AAAAA：跨主機 reference 撞車必須在 commit 前 `git fetch` + `git ls-tree -r origin/main` 查 upstream** —— 本輪 `12-07b-session.md` 上游無同名檔 → 避免 11-12 / 12-02 的 add/add conflict；檔名一律日期 + 字母後綴。**未處理**：三 repo commit 全未 push（待裁決）、全 vault 11,415 條既有 path 型死鏈積壓、reverse-sync FORWARD-DRIFT 342 檔、34 個 reference 未列入 SKILL.md 附錄（上游基線同樣 34/144，**非本輪造成**）、OpenClaw cron `31f0439f` 連續兩輪 timeout（04:00 = billing 402 待 Pigo；16:00 = 3600 秒收尾超時但工作已完整產出）、Hermes cron `fbb0a9e5147b` / `6ca3edf45d2b` 兩個 error 為跨輪延續。
 
+## Pattern EEEEE（2026-12-09 16:00 UTC 初發現）：upstream 新增 root-level skill 後索引未同步 —— 補列前必查同名碰撞
+
+**現象**：upstream commit `cfc9f5816f` 新增 `skills/frontend-design/SKILL.md`（47 行）並同時把
+`auditing-agent-docs` 補進索引，**但 `frontend-design` 本身沒被補** → 該 skill 在索引裡完全不可見。
+
+**為什麼舊檢查抓不到**：
+- `skill-index-check.py` 的 dangling 檢查是「**索引有但磁碟沒有**」→ **單向**，看不到反方向。
+- 索引快照 `01-disk-inventory.json` mtime = **2026-08-24**，早於該 skill 加入日 → 快照天然漏掃
+  （Pattern DDDDD 同根因：快照早於事件）。
+- upstream 自己走「補快照 → 增量修索引」流程，**只補它自己注意到的那一個**。
+
+**通則**：
+1. **「磁碟有但索引沒有」必須用獨立雙向比對抓**，不能指望 `skill-index-check.py`（它只查單向）。
+2. **補列前必查同名碰撞** —— 索引裡同名 row 已存在時，「補列」不是新增一列，而是**製造歧義**。
+   本輪實例：索引早已有 `frontend-design`（指向 `skills/design-frontend-visual/frontend-design/SKILL.md`，
+   api_key `可能需要`），上游新搬進來的是**同名但內容不同**的版本（md5 `b7ea212f…` vs `36314790…`，
+   api_key 應為 `不需要`）→ loader 的 `provably_same_skill()` 回 False → bare-name 解析變 AMBIG。
+3. **同名不同內容要並列而非覆寫** —— 兩列都留、各自指向自己的路徑，由人裁決；
+   索引不該單方面宣告「這一版才是真的」。
+4. **api_key 各自按 frontmatter 實掃**，不沿用同名舊列的判定。
+5. 索引漏列**不影響 skill 載入**（Hermes 掃磁碟不讀 index），但影響「人用索引找 skill」與下游引用。
+
+**雙向比對（可複用）**：
+
+```bash
+cd ~/Documents/Agent
+python3 -c "
+import os,re
+lines=open('docs/Skill_Index.md').read().split('
+')
+idx=set()
+for l in lines:
+    if re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l:
+        m=re.search(r'(skills/[^\s|]+\.md)', l)
+        if m: idx.add(os.path.normpath(m.group(1)))
+SKIP={'.git','node_modules','__pycache__','.venv','_dead-skills','.agents','examples','test','fixtures'}
+disk=set()
+for dp,dirs,files in os.walk('skills'):
+    dirs[:]=[d for d in dirs if d not in SKIP and not d.endswith('_revived') and not d.endswith('.bak')]
+    if 'SKILL.md' in files: disk.add(os.path.normpath(os.path.join(dp,'SKILL.md')))
+print([d for d in sorted(disk) if d not in idx])
+"
+```
+
+## Pattern FFFFF（2026-12-09 16:00 UTC 初發現）：SKILL.md「五份副本」中第五份從未被任何 checker 覆蓋
+
+**現象**：`~/.openclaw/workspace/neat-freak/SKILL.md`（**OpenClaw workspace 的 repo-root 鏡像**）
+停在 **3,656 行 / md5 `99f1884d…`**，canonical 已是 **3,700 行 / md5 `9b52e9d4…`**。
+12-08 handover 宣稱「SKILL.md **三份** md5 全等 `9b52e9d4…`」——**宣稱本身有缺口**：
+實際存在**五份**副本，當時的量測只列了三份。
+
+**五份副本的完整清單**：
+
+| # | 路徑 | 誰看它 |
+|---|---|---|
+| 1 | `~/.hermes/skills/neat-freak/SKILL.md` | **canonical**（真正的來源） |
+| 2 | `~/Documents/Agent/skills/neat-freak/SKILL.md` | `sync-check.py` content-consistency ✅ |
+| 3 | `~/Documents/Agent/neat-freak/SKILL.md` | `sync-check.py` repo-root copy ✅ |
+| 4 | `~/.openclaw/workspace/skills/neat-freak/SKILL.md` | `sync-check.py` 的 workspace 目標 ✅ |
+| 5 | `~/.openclaw/workspace/neat-freak/SKILL.md` | **沒有任何 checker 看它** ❌ |
+
+**為什麼第 5 份會漏**：
+- `sync-check.py` 的 workspace 目標是 `~/Documents/Agent`（`WORKSPACE_ROOT` env），
+  **不掃** `~/.openclaw/workspace` 的 repo-root 鏡像。
+- 12-08 的 commit `87a289b` 只同步了 `skills/neat-freak/`（第 4 份），
+  **沒同步** workspace 的 repo-root `neat-freak/`（第 5 份）→ 落後是**必然**，不是意外。
+- 歷史 handover 一律寫「三份 md5 全等」—— 量測口徑漏 2 份 → **每次都「全綠」，因為從沒量過第 5 份**。
+
+**為什麼第 5 份值得修**：`~/.openclaw/workspace/` 是 **OpenClaw 自己**的工作區。
+它落後 44 行 → OpenClaw 端若用這份當 context，看到的是**舊的 pattern 集**，
+連本輪新寫的 Pattern 都看不到。
+
+**通則**：
+1. **「同一份內容有多份副本」時，先實際列舉所有副本位置**（Pattern XXXX 早寫過，
+   但口徑只列 3 份 → 漏 2 份 → 同一個坑第 N 次）。
+2. **量測報告寫「N 份全等」時，N 必須等於磁碟上實際份數** —— 用 `find` / `md5sum` 列舉，不靠記憶。
+3. **checker 沒覆蓋到的路徑會安靜地一直落後** —— 修根因是「把路徑納入 checker」，不是「再手動 `cp` 一次」。
+4. **自我參照的 SKILL.md 落後 = pattern 集落後** → 新寫的 pattern 在另一端根本看不到。
+
 ## 附：2026-12-08 16:00 UTC run 新增參考
 
 - **[references/skill-index-2026-12-08b-session.md](references/skill-index-2026-12-08b-session.md)** — 第四十 run（/home/pigo，16:00 UTC）。**實質修復輪**（非複驗輪）。**兩處索引知識層缺口被修掉**：① **Pattern DDDDD 新增 —— 索引漏列 submodule skill 的時序根因**：`skills/follow-builders/` 是 2026-11-25 收編進 repo 的 git submodule（`461ff3cc46`），其 `SKILL.md` 是真實且活躍的 skill（支撐 cron `7c0ef3b50e5a` AI Builders Digest，`docs/CRON-COUPLING.md` 有記載），**卻從未列入 index** —— 而同族 submodule `skills/darwin-skill/` 有列。根因：索引磁碟快照 `01-disk-inventory.json` mtime = **2026-08-24**，**早於收編日** → 快照漏掃，後續增量 repair 沿用舊快照 → 永久漏列。已補 row（Root-level 區段、字母序、api_key = 可能需要，該 SKILL.md 記載可選的 `TELEGRAM_BOT_TOKEN` / `RESEND_API_KEY` 交付通道），並更新四個計數（Active 764→765、可能需要 196→197、Root-level 156→157、Category Map sum 764→765）。② **Pattern RRR-2 復發**：upstream `bbe119b6b1` 重寫 `skills/llm-wiki/SKILL.md`（18 ins / 335 del）並把 frontmatter `description` 換成中文 v4.0.0 文案，index 的 purpose cell 仍是舊 v3.1.0-darwin 英文版 → 語意補測抓到 1 mismatch，已以 frontmatter 為準改寫（合併優於追加，不新增第二列）。**量測值**：Vault `origin/main...HEAD` = **0/0**、stash **3 筆完整保留**、`LC_ALL=C git fsck --full` → **18 dangling**（8 commit / 7 tree / 3 blob）逐一 `cat-file -t` → **missing = 0**、磁碟 **79G avail (62%)**；工作樹 04:00 輪的 700 筆已收斂（複測為 0）；**併發寫入者 5 個行程 cwd = Vault**（omp / herdr-core）→ 依通則未對 Vault 做任何 commit；Skill_Index **765 rows / 8 sections ALL CLEAN (7/7)**、`verify-patch` MATCH、**雙向比對 disk-only（排除 `_dead-skills`/`_revived`/`*.bak`/`examples/`/`test-fixtures`/`.agents/`）= 0、index-only dangling = 0**、collision **662/4/4/0 AMBIG**、mojibake **15,212 檔 0 hits**、`sync-check` CLEAN、SKILL.md 三份 md5 全等 `99f1884d…`（3,656 行）、references **147×3**、scripts **13×3**；cron **22 個 / 21 ok / 1 error**（`fbb0a9e5147b` 週精讀 error 的 `last_error` 顯示**本輪已寫入 7 篇 Readwise 筆記**、vault 實測 7 檔全在 → **資料層無損失，是 agent 對「完整盤點」的自我要求過高**，非執行失敗）；`nf-prefix-repair.py --plan` → 19,421 檔 / **0 needing repair**；`vault-link-audit.py` → A=5（12-02 歷史爭議）/ B=0 / C=0；hourly `33f50df6ac6b` **exit 0**。**未處理**：三 repo commit 全未 push（待裁決）、全 vault 11,415 條既有 path 型死鏈積壓、reverse-sync FORWARD-DRIFT 342 檔、32 個 reference 未列入附錄（本輪 147 檔中 115 有附錄；上游基線同樣比例，非本輪造成）。
+
+## 附：2026-12-09 16:00 UTC run 新增參考
+
+- **[references/skill-index-2026-12-09b-session.md](references/skill-index-2026-12-09b-session.md)** — 第四十一 run（/home/pigo，16:00 UTC）。**實質修復輪**（非複驗輪）；延續同日 04:00 輪（第四十 run）——**該輪因 minimax Token Plan 402 billing 失敗**，本輪是自該次失敗後第一次真正執行的整輪。**兩處真實知識層缺口被修掉**：① **新 Pattern EEEEE —— upstream 新增 root-level skill 後索引未同步**：upstream `cfc9f5816f` 新增 `skills/frontend-design/SKILL.md`（47 行）並同時把 `auditing-agent-docs` 補進索引，**但 `frontend-design` 本身沒被補** → 該 skill 在索引裡完全不可見；根因為**索引快照 `01-disk-inventory.json` mtime = 2026-08-24 早於該 skill 加入日**（Pattern DDDDD 同根因），且 **`skill-index-check.py` 的 dangling 檢查是單向的**（只查「索引有但磁碟沒有」）→ 必須用獨立雙向比對才抓得到。已補 row（Root-level 區段、字母序 `expert-skill` → `frontend-design` → `follow-builders` → `git-broken-submodule-recovery`、description 用 frontmatter 原文 233 字未截斷、api_key `不需要`——窮舉憑證掃描只命中 CSS 語意的 "design tokens"，無 key/token/secret/credential），並更新四個計數（Active 766→767、不需要 537→538、Root-level 158→159、Category Map sum 766→767）。**★ 補列時撞到同名碰撞**：索引早已有 `frontend-design` 指向 `skills/design-frontend-visual/frontend-design/SKILL.md`（md5 `b7ea212f…`、api_key `可能需要`），上游新搬進來的是**同名不同內容**版本（md5 `36314790…`、api_key `不需要`）→ `provably_same_skill()` 回 False → bare-name 解析變 **AMBIG**；處置＝**兩列並列、各自指向自己的路徑**，不覆寫（索引不該單方面宣告「這一版才是真的」），api_key 各自實掃不沿用舊列。**實測**：Agent repo tree collision 從既有群組外**新增 1 個 AMBIG `frontend-design`**；Hermes root 仍 662/4/4/**0 AMBIG**（`~/.hermes/skills/` 沒有 `skills/frontend-design/`）；**無 cron 綁定**該名稱 → 不影響排程，僅影響人工 bare-name 呼叫。② **新 Pattern FFFFF —— SKILL.md「五份副本」中第五份從未被任何 checker 覆蓋**：`~/.openclaw/workspace/neat-freak/SKILL.md`（**OpenClaw workspace 的 repo-root 鏡像**）停在 **3,656 行 / md5 `99f1884d…`**，canonical 已是 **3,700 行 / md5 `9b52e9d4…`**；12-08 handover 宣稱「三份 md5 全等」**本身就是口徑缺口**——實際有**五份**副本（canonical / Agent repo `skills/` / Agent repo repo-root / OpenClaw `skills/` / OpenClaw repo-root），當時量測只列了三份 → **每次都「全綠」，因為從沒量過第 5 份**；`sync-check.py` 的 `WORKSPACE_ROOT` 指向 `~/Documents/Agent`，**不掃** `~/.openclaw/workspace` 的 repo-root 鏡像 → 落後是**必然**不是意外（12-08 commit `87a289b` 只同步了第 4 份）。**通則**：「同一份內容有多份副本」先實際列舉全部路徑；報告寫「N 份全等」時 N 必須等於磁碟實數；checker 沒覆蓋的路徑會安靜地一直落後 → 修根因是納入 checker 而非再手動 `cp`；**自我參照的 SKILL.md 落後 = pattern 集落後**（本輪新寫的 pattern 在 OpenClaw 端根本看不到）。已對齊第 5 份（byte-identical copy + md5 驗證）。**Hermes root 5 個 frontmatter「yaml 假陽性」**：用 `/usr/bin/python3` + `yaml.safe_load` 掃 666 個 → 5 個 invalid，但用 **Hermes 自己的 parser**（`agent.skill_utils.parse_frontmatter(content)`——**簽章收 content 不是收路徑**）複驗全部 **OK**（`khazix-writer` / `lint` / `obsidian-cli` 的 frontmatter 內含 `**重要：…**` markdown 行；`lightpanda-browser` 為 `metadata` 巢狀；`codex-safety-hooks` canonical 版根本無 frontmatter、OpenClaw workspace 副本**有**——那是**兩棵不同樹各自加了 frontmatter**，**不是 drift**，不動）→ 全部假陽性，**不需修**。**量測值**：Vault `origin/main...HEAD` = **0/0**、工作樹 **1 檔**（`07-Daily/Briefing/2026/12/2026-12-09-晚報.md`，併發 job 寫入）、stash **3 筆完整保留**、`LC_ALL=C git fsck --full` → **18 dangling / missing = 0**（逐一 `cat-file -t` 全在磁碟，不清理）、**17 個行程 cwd = Vault**（omp / herdr-core / chrome / bb-browser node）→ 依通則**未對 Vault 做任何 commit**、磁碟 **78G avail (63%)**；`sync-check.py` **CLEAN / exit 0**；Skill_Index 修後 **767 rows / 8 sections ALL CLEAN (7/7)**（修前 766 也是 7/7 —— **「全綠」不等於「沒有漏列」**，正是本輪的教訓）、`verify-patch` Summary **MATCH** / Per-section **ALL CLEAN (8 sections)**、獨立三口徑 actual **767** = Summary **767** = Category Map sum **767**、**雙向比對 disk-only = 0、index-only dangling = 0**、collision Hermes root **662/4/4/0 AMBIG** / OpenClaw workspace tree **114/0/0/0 AMBIG**、mojibake **15,217 檔 0 hits**、frontmatter Agent repo 1,586 + OpenClaw 114 → **0 invalid**；`nf-prefix-repair.py --plan` → 19,621 檔 / **0 needing repair**；`vault-link-audit.py` → A=5（12-02 歷史爭議）/ B=0 / C=0；cron **7 個 / 5 ok / 1 skipped（heartbeat empty-file）/ 1 error（neat-freak 自身，402 billing）**、**`eae4b457` heartbeat 的 `skipped` 是 `empty-heartbeat-file`（正常，非失敗）**、每日新聞 `757c1b57` 與研究心跳 `5ac71db6` 皆 **ok**、每小時 job **exit 0**。**未處理**：三 repo commit 全未 push（待裁決）、`frontend-design` **名稱碰撞**待裁決（保留兩版並列 vs archive 其中一版；無 cron 綁定）、全 vault 既有 path 型死鏈積壓（A=5 歷史爭議）、reverse-sync REPO-ONLY **105** / FORWARD-DRIFT **342**（結構代際差，跨輪延續）、**`docs/.index-rebuild/merge_index.py` 的 `ROOT` 硬編 `/Users/pigo/...`（macOS 路徑）→ 本機無法直接執行**（本輪索引修正走**直接編輯 `docs/Skill_Index.md` + 同步 `02-input-G8` / `03-rows-G8`**，未跑 merge_index.py —— 這是 Pattern DDDDD 的第二個可修點：重建工具本身不能用 = 沒有可重播的重建流程）、**`01-disk-inventory.json` 快照仍停在 2026-08-24**（本輪只手動補 G8 輸入檔，**未重掃全碟快照**——重掃會把 368 個 `_dead-skills` + 400+ 個 `*_revived` 重新納入討論，屬大工程需裁決）。

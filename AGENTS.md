@@ -41,7 +41,7 @@ This folder is home. Treat it that way.
 - 進行規劃：「載入 gstack。執行 /autoplan，執行計畫」
 
 ## 新增外部閱讀與連結
-- Agent docs/Skill_Index.md（765 active skills 索引，Agent repo 內）：~/Documents/Agent/docs/Skill_Index.md
+- Agent docs/Skill_Index.md（767 active skills 索引，Agent repo 內）：~/Documents/Agent/docs/Skill_Index.md
 以下筆記存於 workspace `memory/learning/`（Agent repo 無同名副本，workspace 為唯一來源）：
 - OPC_9_Agent_Skills_Minimalist_Entrepreneur.md（OPC 的 9 技能）
 - Advanced_OpenClaw.md（OpenClaw 高級篇骨架）
@@ -104,7 +104,7 @@ Add whatever helps you do your job. This is your cheat sheet.
 ## Agent Repo
 
 - Path: `/home/pigo/Documents/Agent/`
-- Skill Index: `docs/Skill_Index.md`（765 skills）
+- Skill Index: `docs/Skill_Index.md`（767 skills）
 - Git repo，sync with remote
 
 ## News Fetch Notes
