@@ -10,6 +10,7 @@ Usage:
 """
 
 import os
+import re
 import sys
 import subprocess
 from pathlib import Path
@@ -30,8 +31,61 @@ def get_dirs(dir_path):
     except FileNotFoundError:
         return []
 
+# Backup artifacts are excluded from file-set comparisons (both sides).
+BACKUP_RE = re.compile(r"(\.bak($|[._-])|\.orig$|~$|\.swp$)", re.IGNORECASE)
+
+
+def git_tracked(path: Path, rel: str) -> bool:
+    """True if `rel` is tracked in the git repo containing `path`.
+
+    Pattern S / Z: a file that exists only in the workspace copy but IS tracked by
+    git is upstream's legitimate expansion (origin/main grew it), NOT pollution.
+    Only files that git does not track are candidates for removal.
+    """
+    repo = path
+    # walk up to the nearest repo root
+    while repo != repo.parent and not (repo / ".git").exists():
+        repo = repo.parent
+    if not (repo / ".git").exists():
+        return False
+    # rel must be relative to the REPO ROOT, not to the file's own directory
+    try:
+        rel_to_repo = str(path.resolve().relative_to(repo.resolve()))
+    except ValueError:
+        rel_to_repo = rel
+    import subprocess
+    try:
+        r = subprocess.run(
+            ["git", "-C", str(repo), "ls-files", "--error-unmatch", "--", rel_to_repo],
+            capture_output=True, text=True,
+            env=dict(os.environ, LC_ALL="C"))
+        return r.returncode == 0
+    except OSError:
+        return False
+
 def canonical_dir():
     return Path.home() / ".hermes" / "skills" / "neat-freak"
+
+def openclaw_workspace_dir():
+    """The OpenClaw agent workspace (a *different* tree from the Agent repo).
+
+    OpenClaw keeps its own copy of the skill under ~/.openclaw/workspace/skills/,
+    plus a repo-root mirror at ~/.openclaw/workspace/neat-freak/SKILL.md.
+
+    Pattern FFFFF (2026-12-09): the repo-root mirror of the OpenClaw workspace was
+    the FIFTH copy of SKILL.md and NO checker had ever looked at it -- it silently
+    fell 44 lines behind. Fixing the copy is not enough; the checker must cover
+    the path, or the next divergence goes unnoticed again.
+    """
+    return Path(os.environ.get(
+        "OPENCLAW_WORKSPACE_DIR", str(Path.home() / ".openclaw" / "workspace")))
+
+def openclaw_root_copy():
+    """OpenClaw workspace repo-root mirror: <oc-ws>/neat-freak/SKILL.md.
+
+    The fifth copy. Covered by sync-check.py only as of 2026-12-10.
+    """
+    return openclaw_workspace_dir() / "neat-freak" / "SKILL.md"
 
 def workspace_dir():
     # Default workspace for OpenClaw; override via WORKSPACE_DIR env var
@@ -95,6 +149,33 @@ def run():
             if f not in canonical_files:
                 extra_in_ws.append(f"{subdir}/{f}")
 
+    # --- Top-level file comparison (canonical vs workspace copy) ---
+    # get_dirs()/the per-subdir loop only compare files INSIDE subdirectories.
+    # A file sitting at the top level of the skill dir (e.g. SKILL.md) is compared
+    # by content_consistency below, but a top-level file that exists in canonical
+    # and is MISSING from the workspace copy was never reported at all -- which is
+    # exactly how SKILL.md.bak-20261110 stayed canonical-only for a month.
+    content_drift = []
+    top_level_missing = []
+    top_level_extra = []
+    top_level_extra_untracked = []
+    if canonical.exists() and workspace.exists():
+        # Backup artifacts (*.bak*, *.orig, *~) are NOT content to sync. A stale
+        # backup sitting in canonical would otherwise report MISSING forever,
+        # training readers to ignore the checker. They are excluded from the
+        # comparison on BOTH sides.
+        canonical_top = {p.name for p in canonical.iterdir()
+                         if p.is_file() and not BACKUP_RE.search(p.name)}
+        workspace_top = {p.name for p in workspace.iterdir()
+                         if p.is_file() and not BACKUP_RE.search(p.name)}
+        top_level_missing = sorted(canonical_top - workspace_top)
+        for name in sorted(workspace_top - canonical_top):
+            if git_tracked(workspace / name, name):
+                top_level_extra.append(name)          # upstream-tracked: legitimate
+            else:
+                top_level_extra_untracked.append(name)  # real pollution candidate
+                content_drift.append(f"untracked top-level file in workspace: {name}")
+
     # --- __pycache__ check ---
     if workspace.exists():
         pycache_issues.extend(check_pycache(workspace, "workspace"))
@@ -135,6 +216,28 @@ def run():
     else:
         repo_root_status = "not applicable"
 
+    # --- OpenClaw workspace copies (Pattern FFFFF: the 5th copy was never checked) ---
+    oc_ws = openclaw_workspace_dir()
+    oc_ws_skill = oc_ws / "skills" / "neat-freak"
+    oc_root_skill = openclaw_root_copy()
+    canon_skill_bytes = None
+    if canonical.exists() and (canonical / "SKILL.md").exists():
+        canon_skill_bytes = (canonical / "SKILL.md").read_bytes()
+
+    oc_copies = []
+    for label, path in (("skills/neat-freak/SKILL.md", oc_ws_skill / "SKILL.md"),
+                        ("neat-freak/SKILL.md (repo-root mirror)", oc_root_skill)):
+        if not path.exists():
+            oc_copies.append((label, str(path), "MISSING"))
+            content_drift.append(f"openclaw-workspace {label}")
+        elif canon_skill_bytes is not None and path.read_bytes() != canon_skill_bytes:
+            c_lines = len(canon_skill_bytes.decode("utf-8", "replace").splitlines())
+            r_lines = len(path.read_text(encoding="utf-8", errors="replace").splitlines())
+            oc_copies.append((label, str(path), f"STALE — canonical {c_lines} lines vs copy {r_lines} lines"))
+            content_drift.append(f"openclaw-workspace {label}")
+        else:
+            oc_copies.append((label, str(path), "in sync ✓"))
+
     # --- Report ---
     print("=== Canonical:", canonical)
     print("=== Workspace:", workspace)
@@ -167,6 +270,31 @@ def run():
     print()
     print("--- Repo-root copy (<workspace-root>/neat-freak/SKILL.md) ---")
     print(f"  {repo_root_status}")
+
+    print()
+    print("--- Top-level files (canonical vs workspace copy) ---")
+    if top_level_extra:
+        print(f"  EXTRA in workspace, git-tracked upstream content ({len(top_level_extra)}) — OK:")
+        for f in top_level_extra:
+            print(f"    + {f}")
+    else:
+        print("  No extra top-level files in workspace ✓")
+    if top_level_extra_untracked:
+        print(f"  EXTRA in workspace, NOT tracked by git ({len(top_level_extra_untracked)}) — pollution:")
+        for f in top_level_extra_untracked:
+            print(f"    ! {f}")
+    if top_level_missing:
+        print(f"  MISSING in workspace ({len(top_level_missing)}):")
+        for f in top_level_missing:
+            print(f"    - {f}")
+    else:
+        print("  All canonical top-level files present in workspace ✓")
+
+    print()
+    print("--- OpenClaw workspace copies (Pattern FFFFF: the 5th copy) ---")
+    for label, path, status in oc_copies:
+        print(f"  {status} — {label}")
+        print(f"      {path}")
 
     print()
     print("--- __pycache__ check ---")
