@@ -673,20 +673,34 @@ grep -rnE 'v[0-9]\\.[0-9]+\\.[0-9]+' <project>/docs/
 
 | 位置 | 過期 regex | 當前正確 regex |
 |------|-----------|----------------|
-| Pattern AA 驗證命令 | `re.findall(r'^\| \[([^\]]+\.md)\]', c, re.M)` | `re.findall(r'^\| [a-z]', l) and 'SKILL.md' in l` |
-| Pattern NN 三口徑驗證 | `re.match(r'^\| \[', l)` | `re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l` |
+| Pattern AA 驗證命令 | `re.findall(r'^\| \[([^\]]+\.md)\]', c, re.M)` | `re.match(r'^\| [^|]+\| [^\s\|]+\.md\s+\|', l)` |
+| Pattern NN 三口徑驗證 | `re.match(r'^\| \[', l)` | `re.match(r'^\| [^|]+\| [^\s\|]+\.md\s+\|', l)` |
 | Pattern V 驗證命令 | `re.findall(r'\`\[([^\]]+SKILL\.md)\]\`', ...)` | 不適用（新格式不用 backtick link） |
+
+> ⚠️ **2026-12-11 更新（Pattern RRRR）**：上表的「當前正確 regex」曾寫成
+> `re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l` —— 這個**寬鬆條件是錯的**，
+> 詳見 Pattern RRRR。唯一正確口徑是「**第二欄是路徑且以 `.md` 結尾**」。
 
 **為什麼舊檢查找不到**：腐蝕圖譜上次更新時（2026-06-29 rebuild）口徑對齊，沒有驅使重新檢驗 regex 正確性。本次 drift 修復時重新 count 才發現 actual=0 而非預期的 600+。
 
 **當前 Skill_Index.md row 格式識別符**：
 ```python
-# 正確的口徑 count（pipe table 格式）
-actual = [l for l in lines if re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l]
+# 正確的口徑 count（pipe table 格式，錨定「第二欄是路徑且以 .md 結尾」）
+ROW_RE = re.compile(r'^\| [^|]+\| [^\s|]+\.md\s+\|')
+actual = [l for l in lines if ROW_RE.match(l)]
 
 # 錯誤的口徑 count（舊 link 格式，2026-07-07 已不適用）
 actual = re.findall(r'^\| \[([^\]]+\.md)\]', c, re.M)  # 永遠返回 0
+
+# 錯誤的口徑 count（寬鬆條件，2026-12-11 Pattern RRRR 抓到；會多算 1 列）
+actual = [l for l in lines if re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l]  # nf-allow-loose
 ```
+
+> ⚠️ **寬鬆條件為何錯**：`'SKILL.md' in l` 會命中 **Category Map 的說明列**
+> （`| Root-level Skills (standalone) | 160 | Bare \`skills/<name>/SKILL.md\` (no parent category) |`），
+> 因為該列的**第三欄字面含 `SKILL.md`** → count **多 1** → 與 Summary header 產生 **假 drift 1**。
+> 這正是 Pattern JJJJ（2026-12-10）在 `merge_index.py` 修過的同一個坑，
+> 但**當時只修了工具、沒修本文件的教學段落** → 下一輪 agent 照抄這段就會重新踩到。
 
 **三口徑驗證命令（更新版，2026-07-07 起強制）**：
 ```python
@@ -694,8 +708,8 @@ import re
 c = open(os.path.expanduser('~/Documents/Agent/docs/Skill_Index.md')).read()
 lines = c.split('\n')
 
-# 1. Count actual rows（pipe table format）
-actual = [l for l in lines if re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l]
+# 1. Count actual rows（pipe table format — 錨定第二欄路徑，見 Pattern RRRR）
+actual = [l for l in lines if re.match(r'^\| [^|]+\| [^\s|]+\.md\s+\|', l)]
 print(f'Actual rows: {len(actual)}')
 
 # 2. Summary header
@@ -715,11 +729,11 @@ for num, line in section_headers:
     hm = re.match(r'^## [^#].+\((\d+)\)', line)
     if not hm: continue
     expected = int(hm.group(1))
-    rows = sum(1 for l in lines[num+1:] if re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l and not re.match(r'^## [^#]', l))
+    rows = sum(1 for l in lines[num+1:] if re.match(r'^\| [^|]+\| [^\s|]+\.md\s+\|', l) and not re.match(r'^## [^#]', l))
     # stop at next section
     for j in range(num+1, len(lines)):
         if re.match(r'^## [^#]', lines[j]):
-            rows = sum(1 for l in lines[num+1:j] if re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l)
+            rows = sum(1 for l in lines[num+1:j] if re.match(r'^\| [^|]+\| [^\s|]+\.md\s+\|', l))
             break
     status = '✓' if expected == rows else f'✗(expected={expected}, actual={rows})'
     if '✗' in status: all_ok = False
@@ -1824,8 +1838,8 @@ canonical 沒這問題。
 
 **預防**：獨立驗證腳本必須做雙向比對：
 ```python
-listed = set(re.findall(r'^\| [A-Za-z0-9].*?\|\s*(skills/[^\s|]*SKILL\.md)\s*\|', idx, re.M))
-disk   = {磁碟掃描結果，排除 _dead-skills / *_revived / *.bak / test fixtures}
+listed = set(re.findall(r'^\| [^|]+\| [^\s|]*SKILL\.md\s+\|', idx, re.M))
+# disk  = 磁碟掃描結果，排除 _dead-skills / *_revived / *.bak / test fixtures
 assert listed == disk   # 少一筆或多一筆都要抓
 ```
 修復順序（Pattern NN）：補 row → per-section header → Summary → Category Map。
@@ -2336,20 +2350,25 @@ script 的 `check_header_drift()` 用 `Active Skills:\s*(\d+)` 對 Summary 行�
 **2026-05-31 cron job 驗證**：口徑實際為 486 rows（獨立 Python 確認），但 script 報告 0。
 
 **每次驗證口徑的標準流程**（不能跳過）：
-```python
+```bash
 # Step 1：獨立計數（不走 script 的 regex）
-python3 -c "
-import re
-c=open(os.path.expanduser('~/Documents/Agent/docs/Skill_Index.md')).read()
-rows=re.findall(r'^\| \[([^\]]+)\]\([^)]+\.md\)', c, re.M)
+python3 - <<'PY'
+import os, re
+c = open(os.path.expanduser('~/Documents/Agent/docs/Skill_Index.md')).read()
+rows = re.findall(r'^\| [^|]+\| [^\s|]+\.md\s+\|', c, re.M)
 print(f'Actual rows: {len(rows)}')
-m=re.search(r'- Active Skills:\s*\*{2,3}(\d+)\*{2,3}', c)
-print(f'Header: {m.group(1) if m else \"not found\"}')
-"
+m = re.search(r'- Active Skills:\s*\*{2,3}(\d+)\*{2,3}', c)
+print(f'Header: {m.group(1) if m else "not found"}')
+PY
 # Step 2：比對兩者是否一致
 # Step 3：若一致，script 報告的 0 是已知虛假信號，可忽略
 #         若不一致，script 有 bug，需盡快修補 SKILL.md + script
 ```
+
+> ⚠️ 2026-12-11（Pattern SSSS-3）：此片段原本用 `python3 -c "..."` 包住含 `\n` 與
+> `\"` 的程式 → **實際執行會得到 SyntaxError**。已改為 heredoc（`python3 - <<'PY'`），
+> heredoc 內不做任何 shell 引號轉義。
+> 同時 row-count regex 已改為**錨定第二欄路徑**的口徑（見 Pattern RRRR）。
 
 **為什麼不能依賴 script 的 `Actual rows` 欄位**：
 `check_header_drift()` 內部呼叫的口徑 count 和 `check_dangling()` 共用同一套 regex，而那套 regex 匹配不到 `- Active Skills: N` 格式，導致 `Actual rows` 永遠是 0。**已知虛假，勿信**。
@@ -3721,22 +3740,21 @@ git log -1 --format='%h %ad %s' --date=iso -- skills/follow-builders/SKILL.md
 
 ```bash
 cd ~/Documents/Agent
-python3 -c "
-import os,re
-lines=open('docs/Skill_Index.md').read().split('
-')
-idx=set()
+python3 - <<'PY'
+import os, re
+lines = open('docs/Skill_Index.md').read().split('\n')
+idx = set()
 for l in lines:
-    if re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l:
-        m=re.search(r'(skills/[^\s|]+\.md)', l)
+    if re.match(r'^\| [^|]+\| [^\s|]+\.md\s+\|', l):
+        m = re.search(r'(skills/[^\s|]+\.md)', l)
         if m: idx.add(os.path.normpath(m.group(1)))
-SKIP={'.git','node_modules','__pycache__','.venv','_dead-skills','.agents','examples','test','fixtures'}
-disk=set()
-for dp,dirs,files in os.walk('skills'):
-    dirs[:]=[d for d in dirs if d not in SKIP and not d.endswith('_revived') and not d.endswith('.bak')]
-    if 'SKILL.md' in files: disk.add(os.path.normpath(os.path.join(dp,'SKILL.md')))
+SKIP = {'.git','node_modules','__pycache__','.venv','_dead-skills','.agents','examples','test','fixtures'}
+disk = set()
+for dp, dirs, files in os.walk('skills'):
+    dirs[:] = [d for d in dirs if d not in SKIP and not d.endswith('_revived') and not d.endswith('.bak')]
+    if 'SKILL.md' in files: disk.add(os.path.normpath(os.path.join(dp, 'SKILL.md')))
 print([d for d in sorted(disk) if d not in idx])
-"
+PY
 ```
 
 ## Pattern FFFFF（2026-12-09 16:00 UTC 初發現）：SKILL.md「五份副本」中第五份從未被任何 checker 覆蓋
@@ -3921,3 +3939,105 @@ path set + description + api_key，不能只驗其中一份綠燈。**
 ## 附：2026-12-10 16:00 UTC run 新增參考
 
 - **[references/skill-index-2026-12-10c-session.md](references/skill-index-2026-12-10c-session.md)** — 第四十四 run（/home/pigo，16:00 UTC）。**稽核稽核報告輪**：索引內容**零修改**，只驗證前兩輪的量測值是否可信。結果抓到 **3 個「報告本身不準」的問題** + 1 個 Vault 真實事件。**★ Pattern OOOO —— 「AMBIG 降 1」是連續三輪的假成果**：12-09b / 12-10 / 12-10b 三份 handover 都寫 Agent repo tree = `788/472/113/358 AMBIG`，但 **472 − 113 = 359**，**358 算術上不可能**。本輪實測四棵樹（12-09 基準 / 04:00 / 07:13 / 工作樹）**AMBIG 全部 = 359**，即**真值從 12-09b 起就是 359**；04:00 輪宣稱「frontend-design archive 後 359 → 降 1」是**誤讀** —— archive 掉的是 `skills/frontend-design/`（root tree），但 name `frontend-design` 仍由 `design-frontend-visual/frontend-design/` 與 `design-frontend-visual_revived/frontend-design/` 兩份**內容不同**（md5 `3e126b01` vs `b7ea212f`）的 SKILL.md 佔用 → **它從來就還是 AMBIG**，archive root tree 只移掉第 3 個 copy。12-10b 輪把 358 當基準寫成「較上輪 359 降 1」的成果敘述 → **把沒發生的改善當成成就**。**教訓：報告裡的「下降 N」必須能用同口徑重算驗證，不能只靠相減字面量。** **★ Pattern PPPP —— collision scanner 的 `EXCLUDED_PARTS` 不含 `.agents` → 影子樹被算進來**：`skills/.agents/skills/humanizer-zh/SKILL.md`（**gitignored**，`skills/.gitignore:40`）是 shadow tree，但 scanner 的排除清單沒有 `.agents` → 工作樹 unique = **788**、乾淨 HEAD 樹 = **786**，差額 2 個正是 `.agents` 影子樹 + `skills/follow-builders`（git submodule，`git archive` 不含）→ **unique 名稱數會隨「本機剛好有什麼 shadow tree」浮動，不能當基準值**。**★ Pattern QQQQ —— index 允許同名 skill 兩列，但 loader 對同名會拒絕猜**：`Skill_Index.md` 766 列中 **unique name 只有 729**，**36 個名字各出現 2～3 次**；其中 **3 組兩份都在 active tree**（`aihot` / `punk-avatar` / `punk-cover`），其餘 33 組為 gstack 家族與 `inbox-check`/`llm-wiki`(×3)/`note-update`/`baoyu-danger-x-to-markdown`。這是**「索引口徑」與「loader 口徑」的結構性落差**：索引按「磁碟有幾個檔」列，loader 按「name 能否唯一解析」載入 → 合起來會出現「索引說 766 個 skill，但 `skill_view('aihot')` 會被拒絕」的局面。已確認 **無 cron 綁定**這 3 個 name → **實務風險 0**，但需 Pigo 裁決是否收斂。**Vault 事件（07:13 後發生，非本輪造成）**：① `git reset: moving to origin/main`（reflog `HEAD@{0}`）丟棄 orphan commit `97aab92b2`（2026-12-10 晚報），但 **內容無損失** —— orphan 與 HEAD 的 `2026-12-10-晚報.md` **md5 完全相同**（`1dc12251`），9 個「只在 orphan」的檔案在 HEAD 都只是**改了位置**，逐檔比對**內容無遺失**；② **2 筆 staged deletion**（`08-Learning/01_AI-Agent/2026-12-08_llm-wiki_Khazix0918_100倍妄想Prompt與三模型協作工作流.md`、`08-Learning/03_Prompt-Context-Engineering/2026-12-08_llm-wiki_SUOHA_AI_土豆姐Lauren提示詞終極指南與12套大白話模板.md`）**皆可 `git cat-file -e HEAD:<path>` 取回**，且**全 vault 無任何 index 指向這兩條路徑** → **刪除不會製造死鏈**；第一筆疑似與 `08-Learning/04_AI-Engineering-Tools/2026-12-08_x-note_Khazix0918_213012_百倍目標與多模型驗證.md` 同源（同 x status `2130126462825243134`）但 **md5 不同、篇幅 8,307B vs 3,459B** → **不是簡單重複**，刪除前需人工確認；第二筆 source `https://x.com/SUOHA_AI/status/2129810628533440681` **全 vault 無第二份**。**本輪實測**：Vault `main` **2 ahead / 0 behind**、工作樹 86 untracked + 16 M + 7 R + 3 MM + 2 D + 2 A、stash **3 筆完整保留**、`LC_ALL=C git fsck --full` → **19 dangling（9 commit / 7 tree / 3 blob）/ missing = 0**、**18 個行程 cwd = Vault** → 依通則**未對 Vault 做任何 commit**、磁碟 **78G avail (63%)**；`sync-check.py` **CLEAN / exit 0**；`skill-index-check.py` **ALL CLEAN (7/7)** / **766 rows** / 8 sections / api_key **32+197+537**；`verify-patch.py` **MATCH**；**索引重建 round-trip（隔離 `/tmp/nf-rt`，不動線上 index）** → `generate_index_rows.py` 766/766 api_key reused、0 heuristic、8 個 `03-rows-G*.md` **與已提交版 byte-identical**；`merge_index.py` → **exit 0**、766 rows、`> Previous:` **9 條完整保留**、合併結果與現行 index **diff = 0 行**、重建後 checker 仍 **7/7 ALL CLEAN**；語意補測 **766 checked / 0 mismatch / 0 degenerate**；投影一致性（index vs group rows）**path drift 0 / description diff 0 / api_key diff 0**；雙向比對 **disk-only 0 / index-only 0**；collision Hermes root **662/4/4/0** / OpenClaw tree **114/0/0/0** / Agent repo **788/472/113/359**（HEAD 樹 786/472/113/359）；mojibake Vault **19,948 md 0 hits** / Agent docs **181 md 0 hits**；`nf-prefix-repair.py --plan` **19,680 檔 / 0 needing repair**；`vault-link-audit.py` **A=5 / B=0 / C=0**；OpenClaw cron **7 個：5 ok / 1 skipped**（heartbeat empty-file，設計如此）/ 1 running / 每日新聞 ok / Weekly Defrag ok；backup **7 份 / 765M**，最新 `hermes-backup-20261210_000053.tar.gz`；`Skill_Index.md.pre-merge-backup` **仍在 gitignore**（`.gitignore:85`）；SKILL.md **五份** md5 全等；references **151 × 3 棵樹**。
+
+## Pattern RRRR（2026-12-11 16:00 UTC 第四十五 run 初發現）：文件記載的「口徑驗證命令」本身是錯的 —— 修好了工具卻沒修教學段落
+
+**症狀**：本輪執行「獨立三口徑驗證」（Pattern OO 明文要求強制執行）時，
+依文件寫的指令跑出 **`Actual rows: 767`**，但 Summary header 是 **766** → **diff = 1 → 假 drift**。
+同時 `skill-index-check.py` 回報 **ALL CLEAN (7/7)**、`verify-patch.py` 回報 **MATCH**。
+
+**根因**：文件 Pattern OO / AA / NN 三處記載的「當前正確 regex」是：
+
+```python
+# ❌ 錯的（2026-12-11 前一直寫在文件裡）
+actual = [l for l in lines if re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l]  # nf-allow-loose
+```
+
+這個條件**只要求「整行含 `SKILL.md` 字樣」**，而 **Category Map 的說明列**正是：
+
+```
+| Root-level Skills (standalone) | 160 | Bare `skills/<name>/SKILL.md` (no parent category) |
+```
+
+它的**第三欄字面含 `SKILL.md`** → 被算成資料列 → **count 多 1**。
+
+**為什麼這是「真的壞掉」而不是雜訊**：
+
+1. **這正是 Pattern JJJJ（2026-12-10 07:13）修過的同一個坑**。
+   那一輪發現 `merge_index.py` 的 `live_rows` 用同一個寬鬆 regex → 正確的重建被誤判 drift → 只能 `--force` 硬推。
+   **那一輪修了工具，卻沒修本文件的教學段落** → 下一個 agent 照文件抄就會重新踩。
+2. **這是連續第 4 次同型假 drift**：
+   - 2026-07-22（Pattern GGG 延伸）：漏 `'SKILL.md' in l` → 多算 9
+   - 2026-10-24（Pattern GGG 延伸）：同型 → 768 vs 759
+   - 2026-12-10（Pattern JJJJ）：工具端 → 767 vs 766
+   - **2026-12-11（本輪，Pattern RRRR）：文件端 → 767 vs 766**
+3. **它會讓下一輪 agent 做出錯誤的「修復」**：看到 767 ≠ 766 就會去改 Summary header 或加一列 →
+   **把一個正確的索引改錯**。這是「假 drift 導致真資料損毀」路徑。
+
+**唯一正確口徑**（錨定「第二欄是路徑且以 `.md` 結尾」，與 `skill-index-check.py` /
+`verify-patch.py` / `merge_index.py` 三支腳本一致）：
+
+```python
+ROW_RE = re.compile(r'^\| [^|]+\| [^\s|]+\.md\s+\|')
+actual = [l for l in lines if ROW_RE.match(l)]
+```
+
+**通則（本次最重要的教訓）**：
+
+> **修一個 bug 時，必須同時找出「同一個 bug 的所有載體」** ——
+> 工具端（script）、教學端（本文件的 code block）、歷史端（references/ 裡的 session 記錄）。
+> 只修工具 = 把 bug 從「每次執行都踩」降級成「每次**照文件抄**才踩」——**後者更陰險**，
+> 因為照抄的人會**信任文件的權威性**，不會去質疑。
+
+**本輪實作**：修正 Pattern OO 的三處 code block（row 格式識別符 / 三口徑驗證 / per-section count）、
+Pattern AA / NN 對照表兩列、Pattern EEEEE 的雙向比對 bash snippet（見 Pattern SSSS-3），
+並在 Pattern OO 段落加上警示框。修正後實測：**actual 766 = Summary 766 = Category Map sum 766**，
+per-section 8 個全部 ✓，diff = 0。
+
+## Pattern SSSS-3（2026-12-11 16:00 UTC 第四十五 run 初發現）：文件裡的 bash snippet 含真實語法錯誤 —— 照抄會直接 SyntaxError
+
+**症狀**：本輪按 Pattern EEEEE 的「雙向比對（可複用）」段落**逐字執行**那段 bash，
+得到：
+
+```
+File "<string>", line 3
+    lines=open('docs/Skill_Index.md').read().split('
+                                                   ^
+SyntaxError: unterminated string literal (detected at line 3)
+```
+
+**根因**：該段落用 `python3 -c "..."`（雙引號）包一段含 `split('\n')` 的 Python，
+而 `python3 -c` 的引號解析讓 `\n` 變成**真實換行字元** → 產生未終止字串常數。
+
+**另一個同型缺陷**：該 snippet 還用了**寬鬆 regex**（`'SKILL.md' in l`）→ 即使語法修好，
+結果也會多算 Category Map 那一列（Pattern RRRR）。
+
+**修法**：`python3 -c "..."` 改成 **heredoc**（`python3 - <<'PY' … PY`），
+heredoc 內**不做任何 shell 引號轉義**，Python 原始碼保持完整：
+
+```bash
+cd ~/Documents/Agent
+python3 - <<'PY'
+import os, re
+lines = open('docs/Skill_Index.md').read().split('\n')
+...
+PY
+```
+
+**通則**：
+
+> **文件裡的程式碼片段必須「可執行才算數」**。
+> 一段 snippet 若**語法壞掉**，照抄的人拿到的是 `SyntaxError`；
+> 若**語法好但邏輯錯**，照抄的人拿到的是**看似合理的錯誤數字** —— 後者更危險。
+> **每次改完 skill 文件，應把裡面的 python/bash block 實際抽取出來 `compile()` / 執行一次**。
+> 本輪做法：抽出全部 29 個 ```python block 做 `compile()` → 抓出 5 個壞的
+> （3 個是「片段非完整程式」的誤報，**2 個是真壞**），
+> 再抽出含 `python3 -c` 的 bash block 檢查引號結構 → 抓出 1 個真壞。
+
+**預防**：新增一個可重複執行的自我檢查（見 `scripts/verify-doc-snippets.py`），
+在每輪 neat-freak 跑完時對 SKILL.md 的 code block 做 `compile()` 稽核，
+**讓「文件壞掉」變成可被機械偵測的事**，而不是靠某個 agent 恰好照抄才發現。
+
+## 附：2026-12-11 16:00 UTC run 新增參考
+
+- **[references/skill-index-2026-12-11-session.md](references/skill-index-2026-12-11-session.md)** — 第四十五 run（/home/pigo，16:00 UTC）。**「修教學文件」輪** —— 索引內容**零修改**（766 rows 不變），但抓到 **2 個「文件本身壞掉」的真實缺陷**。**★ Pattern RRRR —— 文件記載的「口徑驗證命令」本身是錯的**：Pattern OO / AA / NN 三處記載的「當前正確 regex」是 `re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l` —— 這個寬鬆條件會把 **Category Map 的說明列**（`| Root-level Skills (standalone) | 160 | Bare \`skills/<name>/SKILL.md\` ... |`）算成資料列 → **count 多 1 → 假 drift**。本輪逐字執行文件記載的「強制三口徑驗證」時得到 `Actual rows: 767` vs header `766` 才暴露。**這正是 Pattern JJJJ（2026-12-10 07:13）在 `merge_index.py` 修過的同一個坑 —— 那一輪修了工具，卻沒修本文件的教學段落**。`git show` 逐 revision 重算證實：寬鬆口徑的假 drift **自 12-10 04:00 起連續存在 3 輪**（該 3 輪 handover 寫的「766」是用正確 strict 口徑算出來的，報告沒錯，但文件教的是錯的那個）。**這是同型假 drift 的第 4 次**（07-22 / 10-24 / 12-10 工具端 / **12-11 文件端**）—— 每次只修被發現的那一處載體。**通則：修一個 bug 時必須同時找出「同一個 bug 的所有載體」**（工具端 script / 教學端 code block / 歷史端 references session log）；只修工具 = 把 bug 從「每次執行都踩」降級成「每次**照文件抄**才踩」，後者更陰險，因為照抄的人會信任文件的權威性而去「修」一個其實正確的索引。**★ Pattern SSSS-3 —— 文件裡的 bash snippet 含真實語法錯誤**：Pattern EEEEE 的「雙向比對（可複用）」段落用 `python3 -c "..."` 包住含 `split('\n')` 的程式 → `\n` 被引號解析成**真實換行** → 照抄直接 `SyntaxError: unterminated string literal`（本輪逐字執行時實測）；Pattern NN 的「每次驗證口徑的標準流程」段落同樣含 `\"` 轉義陷阱。已全部改為 **heredoc**（`python3 - <<'PY' … PY`，heredoc 內不做任何 shell 引號轉義），並同步改用 strict row regex。**通則：文件裡的程式碼片段必須「可執行才算數」—— 語法壞掉照抄拿到 SyntaxError；語法好但邏輯錯照抄拿到「看似合理的錯誤數字」，後者更危險。預防已實作：新增 `scripts/verify-doc-snippets.py`**，把「文件壞掉」變成可機械偵測的事（python block 做 `compile()` → 區分 `SYNTAX_ERROR` / `FRAGMENT`；含 `python3 -c` 的 bash block 檢查引號結構 → `BASH_QUOTE_HAZARD`；寬鬆 row recipe → `LOOSE_ROW_RECIPE`，即 **Pattern RRRR 的 regression guard**）；修正後實測 `85 fenced blocks (30 python) / 0 real findings → CLEAN`。附帶修掉 verifier 自身的 2 個 bug：① fence 解析把**結束 fence 當成新 block 起點** → python block 被整批跳過（修正前報 `0 python`，修正後 `30 python`）；② LOOSE_RECIPE 掃全文會誤報「刻意展示錯範例」的教學段落 → 改成**只掃 fenced block 內** + 提供 `nf-allow-loose` 逃生門。**本輪實際修改**：SKILL.md（Pattern OO 3 處 code block + AA/NN 對照表 2 列 + 新增警示框 + 新增 Pattern RRRR / SSSS-3 兩段 + 附錄）、`scripts/verify-doc-snippets.py`（新增）、references 12 檔（3 檔 recipe 直接改正 + 2 檔改正 + 7 個歷史 session 加 2026-12-11 更正 banner，**保留歷史 run log 原文不改寫**）；**索引內容零修改**。**量測值**：Vault `origin/main...HEAD` = **0/0**、工作樹 **109 untracked + 7 M**（併發 job 寫入）、stash **3 筆完整保留**、`LC_ALL=C git fsck --full` → **22 dangling（14 commit / 6 tree / 3 blob）/ missing = 0**、**2 個 omp 行程 cwd = Vault** → 依通則**未對 Vault 做任何 commit**、磁碟 **77G avail (64%)**；`sync-check.py` **CLEAN / exit 0**；`skill-index-check.py` **ALL CLEAN (7/7)** / **766 rows** / 8 sections / api_key **32+197+537**；`verify-patch.py` **MATCH**；**獨立三口徑（strict）actual 766 = Summary 766 = Category Map sum 766**；`verify-doc-snippets.py` **CLEAN**；雙向比對 disk-only **1**（`.archive/frontend-design-2026-12-01/...`，`generate_index_rows.py` 的 `EXCLUDED_DIRS` 已排除 `.archive` → 非缺口）/ index-only **0**；SKILL.md **五份** md5 全等 `08d915f2…`、references **152 × 3 棵樹** byte-identical；`nf-prefix-repair.py --plan` **19,717 檔 / 0 needing repair**；`vault-link-audit.py` **A=5 / B=0 / C=0**；backup **8 份**，最新 `hermes-backup-20261211_000054.tar.gz`；記憶三軌 P0/P2 **IDENTICAL**、P1 = Pattern MMMM 設計（不覆寫）。**Vault 事件（上輪遺留，本輪確認落地）**：上輪的 2 筆 staged deletion 已由 `de29d6da1`（finance-cron 路徑）實際落地 → 兩檔在工作樹與 HEAD 都已不存在，內容仍可從 `20935a8fc` 取回；**第二筆（SUOHA_AI_土豆姐Lauren提示詞終極指南）全 vault 無第二份 → 內容淨損失**，但**無死鏈**（全 vault index 均無指向該路徑）→ 需 Pigo 裁決是否復原；第一筆（Khazix0918）疑似與 `2026-12-08_x-note_Khazix0918_213012_百倍目標與多模型驗證.md` 同源但 md5 不同 → 需人工裁決。**cron 異常**：本 job 上一輪 `last_status=error`，原因是 **MiniMax token plan 額度用盡（402 billing）**，非 skill/binding 問題（對照 Pattern JJJJ）。**未處理**：兩個 repo 的 commit 待 push、Vault SUOHA_AI 內容淨損失待裁決、AMBIG 388（3 組 active-tree 真碰撞已確認無 cron 綁定 → 實務風險 0）、`01-disk-inventory.json` 快照仍停在 2026-08-24（架構決策待裁決，stale guard 已上線）。
