@@ -117,7 +117,7 @@ for line in lines:
     if m:
         current_section = m.group(1).strip()
         section_counts[current_section] = 0
-    elif line.startswith('| ') and 'SKILL.md' in line and current_section:
+    elif re.match(r'^\| [^|]+\| [^\s|]+\.md\s+\|', line) and current_section:
         section_counts[current_section] = section_counts.get(current_section, 0) + 1
 ```
 

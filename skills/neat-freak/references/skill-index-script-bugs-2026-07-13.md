@@ -22,7 +22,7 @@ import os
 import re
 c = open(os.path.expanduser('~/Documents/Agent/docs/Skill_Index.md')).read()
 lines = c.split('\n')
-actual = [l for l in lines if re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l]
+actual = [l for l in lines if re.match(r'^\| [^|]+\| [^\s|]+\.md\s+\|', l)]
 print(f'Actual rows: {len(actual)}')  # Must be > 0
 hm = re.search(r'Active Skills:\s+\*\*\*(\d+)\*\*\*', c)
 print(f'Header: {hm.group(1) if hm else None}')  # Must be non-None

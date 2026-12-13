@@ -25,7 +25,7 @@ lines = c.split('\n')
 
 # Count actual rows（pipe table format；必須同時過濾 'SKILL.md'，
 # 否則 Category Map 的數字列也會被算進來 → 假 drift）
-actual_rows = [l for l in lines if re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l]
+actual_rows = [l for l in lines if re.match(r'^\| [^|]+\| [^\s|]+\.md\s+\|', l)]
 print(f'Actual rows: {len(actual_rows)}')
 
 # Summary header（實際格式為 `- Active Skills: ***N***`，2~3 個星號都必須匹配）
@@ -51,7 +51,7 @@ for num, line in section_headers:
         if re.match(r'^## [^#]', lines[j]):
             end = j
             break
-    rows = [l for l in lines[num + 1:end] if re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l]
+    rows = [l for l in lines[num + 1:end] if re.match(r'^\| [^|]+\| [^\s|]+\.md\s+\|', l)]
     status = '✓' if expected == len(rows) else f'✗(expected={expected}, actual={len(rows)})'
     if '✗' in status:
         all_ok = False

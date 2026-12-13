@@ -4041,3 +4041,146 @@ PY
 ## 附：2026-12-11 16:00 UTC run 新增參考
 
 - **[references/skill-index-2026-12-11-session.md](references/skill-index-2026-12-11-session.md)** — 第四十五 run（/home/pigo，16:00 UTC）。**「修教學文件」輪** —— 索引內容**零修改**（766 rows 不變），但抓到 **2 個「文件本身壞掉」的真實缺陷**。**★ Pattern RRRR —— 文件記載的「口徑驗證命令」本身是錯的**：Pattern OO / AA / NN 三處記載的「當前正確 regex」是 `re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l` —— 這個寬鬆條件會把 **Category Map 的說明列**（`| Root-level Skills (standalone) | 160 | Bare \`skills/<name>/SKILL.md\` ... |`）算成資料列 → **count 多 1 → 假 drift**。本輪逐字執行文件記載的「強制三口徑驗證」時得到 `Actual rows: 767` vs header `766` 才暴露。**這正是 Pattern JJJJ（2026-12-10 07:13）在 `merge_index.py` 修過的同一個坑 —— 那一輪修了工具，卻沒修本文件的教學段落**。`git show` 逐 revision 重算證實：寬鬆口徑的假 drift **自 12-10 04:00 起連續存在 3 輪**（該 3 輪 handover 寫的「766」是用正確 strict 口徑算出來的，報告沒錯，但文件教的是錯的那個）。**這是同型假 drift 的第 4 次**（07-22 / 10-24 / 12-10 工具端 / **12-11 文件端**）—— 每次只修被發現的那一處載體。**通則：修一個 bug 時必須同時找出「同一個 bug 的所有載體」**（工具端 script / 教學端 code block / 歷史端 references session log）；只修工具 = 把 bug 從「每次執行都踩」降級成「每次**照文件抄**才踩」，後者更陰險，因為照抄的人會信任文件的權威性而去「修」一個其實正確的索引。**★ Pattern SSSS-3 —— 文件裡的 bash snippet 含真實語法錯誤**：Pattern EEEEE 的「雙向比對（可複用）」段落用 `python3 -c "..."` 包住含 `split('\n')` 的程式 → `\n` 被引號解析成**真實換行** → 照抄直接 `SyntaxError: unterminated string literal`（本輪逐字執行時實測）；Pattern NN 的「每次驗證口徑的標準流程」段落同樣含 `\"` 轉義陷阱。已全部改為 **heredoc**（`python3 - <<'PY' … PY`，heredoc 內不做任何 shell 引號轉義），並同步改用 strict row regex。**通則：文件裡的程式碼片段必須「可執行才算數」—— 語法壞掉照抄拿到 SyntaxError；語法好但邏輯錯照抄拿到「看似合理的錯誤數字」，後者更危險。預防已實作：新增 `scripts/verify-doc-snippets.py`**，把「文件壞掉」變成可機械偵測的事（python block 做 `compile()` → 區分 `SYNTAX_ERROR` / `FRAGMENT`；含 `python3 -c` 的 bash block 檢查引號結構 → `BASH_QUOTE_HAZARD`；寬鬆 row recipe → `LOOSE_ROW_RECIPE`，即 **Pattern RRRR 的 regression guard**）；修正後實測 `85 fenced blocks (30 python) / 0 real findings → CLEAN`。附帶修掉 verifier 自身的 2 個 bug：① fence 解析把**結束 fence 當成新 block 起點** → python block 被整批跳過（修正前報 `0 python`，修正後 `30 python`）；② LOOSE_RECIPE 掃全文會誤報「刻意展示錯範例」的教學段落 → 改成**只掃 fenced block 內** + 提供 `nf-allow-loose` 逃生門。**本輪實際修改**：SKILL.md（Pattern OO 3 處 code block + AA/NN 對照表 2 列 + 新增警示框 + 新增 Pattern RRRR / SSSS-3 兩段 + 附錄）、`scripts/verify-doc-snippets.py`（新增）、references 12 檔（3 檔 recipe 直接改正 + 2 檔改正 + 7 個歷史 session 加 2026-12-11 更正 banner，**保留歷史 run log 原文不改寫**）；**索引內容零修改**。**量測值**：Vault `origin/main...HEAD` = **0/0**、工作樹 **109 untracked + 7 M**（併發 job 寫入）、stash **3 筆完整保留**、`LC_ALL=C git fsck --full` → **22 dangling（14 commit / 6 tree / 3 blob）/ missing = 0**、**2 個 omp 行程 cwd = Vault** → 依通則**未對 Vault 做任何 commit**、磁碟 **77G avail (64%)**；`sync-check.py` **CLEAN / exit 0**；`skill-index-check.py` **ALL CLEAN (7/7)** / **766 rows** / 8 sections / api_key **32+197+537**；`verify-patch.py` **MATCH**；**獨立三口徑（strict）actual 766 = Summary 766 = Category Map sum 766**；`verify-doc-snippets.py` **CLEAN**；雙向比對 disk-only **1**（`.archive/frontend-design-2026-12-01/...`，`generate_index_rows.py` 的 `EXCLUDED_DIRS` 已排除 `.archive` → 非缺口）/ index-only **0**；SKILL.md **五份** md5 全等 `08d915f2…`、references **152 × 3 棵樹** byte-identical；`nf-prefix-repair.py --plan` **19,717 檔 / 0 needing repair**；`vault-link-audit.py` **A=5 / B=0 / C=0**；backup **8 份**，最新 `hermes-backup-20261211_000054.tar.gz`；記憶三軌 P0/P2 **IDENTICAL**、P1 = Pattern MMMM 設計（不覆寫）。**Vault 事件（上輪遺留，本輪確認落地）**：上輪的 2 筆 staged deletion 已由 `de29d6da1`（finance-cron 路徑）實際落地 → 兩檔在工作樹與 HEAD 都已不存在，內容仍可從 `20935a8fc` 取回；**第二筆（SUOHA_AI_土豆姐Lauren提示詞終極指南）全 vault 無第二份 → 內容淨損失**，但**無死鏈**（全 vault index 均無指向該路徑）→ 需 Pigo 裁決是否復原；第一筆（Khazix0918）疑似與 `2026-12-08_x-note_Khazix0918_213012_百倍目標與多模型驗證.md` 同源但 md5 不同 → 需人工裁決。**cron 異常**：本 job 上一輪 `last_status=error`，原因是 **MiniMax token plan 額度用盡（402 billing）**，非 skill/binding 問題（對照 Pattern JJJJ）。**未處理**：兩個 repo 的 commit 待 push、Vault SUOHA_AI 內容淨損失待裁決、AMBIG 388（3 組 active-tree 真碰撞已確認無 cron 綁定 → 實務風險 0）、`01-disk-inventory.json` 快照仍停在 2026-08-24（架構決策待裁決，stale guard 已上線）。
+
+## 附：2026-12-12 06:50 CST run 新增參考
+
+- **[references/skill-index-2026-12-12-session.md](references/skill-index-2026-12-12-session.md)** — 第四十三 run（/home/x）：Pattern LL 變體（併發 pull 使 session 內分析過期——bb-browser drift 修復方案被 `076d15f1` full rescan 搶先，修復腳本首个 assert 即時 catching staleness、零半套寫入）；未初始化 submodule 假 dangling（`follow-builders` → `git submodule update --init`，dangling ≠ 刪除，先查 `.gitmodules`）；superset 測試「修改行」盲區（`git-dangling-cleanup.sh` 雙向 False 實為行修改非真分歧，hunk 級審查後採 workspace 的 `LC_ALL=C` locale 修復）；OpenClaw 第 5 副本本機建立（Pattern FFFFF）→ 五副本 md5 全等；RRR web-access 1→0；collision 91 群/81 AMBIG 持平；mojibake 12,860 檔 0 hits；備份 489 MB/25,227 entries 覆蓋斷言通過
+
+## 附：2026-12-12 18:00 CST run 新增參考
+
+- **[references/skill-index-2026-12-12b-session.md](references/skill-index-2026-12-12b-session.md)** — 第四十四 run（/home/x）：跨主機 rescan `4dac69d4` 把共享索引「校正」成掃描主機磁碟的樣貌——灌入 68 條 dangling（gstack-latest mirror ×63〔gitlink 已被 `25b756a2` 移除，63 條全有有效 counterpart → 零覆蓋損失〕+ node_modules/playwright ×3〔本機無 node_modules〕+ xxd-panel 空目錄 ×2〔061 磁碟存在故保留〕），**並刪掉 follow-builders row**（掃描主機 submodule 未初始化 → inventory 漏 → 視為已刪）→ 刪 68 + 補回 1，**835→768**、四口徑 768=768=768=768、雙向 0/0、RRR 0 mismatch、checker 7/7 ALL CLEAN；`EXCLUDED_DIRS` 加 `node_modules`+`gstack-latest`（66/68 永不復發）；重建來源（inventory/02-input/03-rows）同步修复。**通則：跨主機 rescan 是雙向破壞源——「刪 row」對 checker 的單向 dangling 檢查不可見，必須靠雙向比對 + `git log -S` 追查**；follow-builders ping-pong 仍在（submodule 初始化狀態屬主機特定事實，Pattern DDDDD 同族）。
+
+## 附：2026-12-13 06:00 CST run 新增參考
+
+- **[references/skill-index-2026-12-13-session.md](references/skill-index-2026-12-13-session.md)** — 第四十五 run（/home/x）：五 Phase 全綠，無新 Pattern。Vault dangling tree `43a6319f`（21,868 entries 全 vault 舊快照、sub-blob 全可達）按 Pattern EEE 清除 → fsck 全無輸出；P1 = Pattern MMMM 常態（repo 為兩主機並陳超集）→ 不覆寫、目標性刷新複測日期（`17d894cf`）；跨主機 merge（遠端 ahead 4，merge-tree 預檢零衝突）收斂 0/0（`30a58794`）；Skill_Index 768 三口徑 + 7/7 全綠、雙向比對 2 筆 raw 例外均定性非問題（Category Map 格式說明行 + `.archive/` 歸檔區）→ 實際 768=768；RRR 0；frontmatter 2,441 檔 0 invalid；mojibake gate 12,877 檔 0 hits（raw badness 掃描 35 hits 全為教材本體假陽性，Pattern KKKK 準確）；collision 685/91/10/**81 AMBIG** 持平；SKILL.md 五副本全等（Phase 3 量測 `137c6089…`，附錄寫入後再同步）；cron output max 50 無需清理；備份 `2026-12-13_030057`（490 MB / 25,430 entries）產物斷言通過。**異常記錄**：collision-check 首跑輸出 664/4 + 舊版 `⚠` crash，重跑 3 輪確定性 685/10/81 → 以重跑為準（checker 輸出可疑先重跑驗證確定性，Pattern W 同族）。Curator 新 skill `vault-git-sync`/`verification-before-completion` 僅在 canonical 未進 repo（領先缺口同族狀態）。
+
+## Pattern TTTTT（2026-12-13 第四十六 run 初發現）：不要手寫 YAML 解析器——重建管線的 parser bug 比資料 bug 更危險
+
+**通則**：**不要手寫 YAML 解析。** 手寫解析器會在真實世界的 YAML 邊界情況上出錯，而且**錯得安靜**
+（不 crash，產出看似合理的資料）。
+
+2026-12-13 實測三種失效模式（全部來自 `docs/.index-rebuild/generate_index_rows.py` 的同一組手寫掃描器）：
+
+| # | 失效模式 | 症狀 | 受影響 |
+|---|---|---|---|
+| 1 | **block scalar 的空行被當成結束** | `description: \|` 的多段落 skill，purpose cell **截斷在第一段末尾** | **14 筆** |
+| 2 | **single-quoted scalar 的 `''` 轉義被剝掉** | `don''t`（YAML 轉義）被剝成 `don''t` 而非 `don't` | 1 筆（`ce:brainstorm`） |
+| 3 | **double-quoted scalar 的 `\"` 轉義被剝掉** | `\"review since X\"` 而非 `"review since X"` | 2 筆（`code-review`、`darwin-skill`） |
+
+**修法**：改用 PyYAML（`yaml.safe_load`）解析 frontmatter，手寫路徑只保留為 **fallback** 且必須註明。
+量測支撐：`skills/` 下 803 檔 frontmatter **PyYAML 全部解析成功、0 失敗** → PyYAML 可安全依賴。
+
+```python
+def read_block_scalar(text: str) -> str:
+    """✅ 正確：block scalar 的空行是「段落分隔」，
+    block 結束於「第一個非縮排且非空白的行」，不是第一個空行。"""
+    end = text.find("\n---", 3)
+    if end < 0:
+        return ""
+    out = []
+    in_block = False
+    for line in text[3:end].splitlines():
+        if not in_block:
+            if line.lstrip().startswith(("description:", "purpose:")):
+                val = line.split(":", 1)[1].strip()
+                if val.startswith(("|", ">")):
+                    in_block = True
+            continue
+        if not line.strip():
+            if out:
+                out.append("")   # 空行 → 段落分隔，繼續收集
+            continue
+        if line[:1] in (" ", "\t"):
+            out.append(line.strip())
+        else:
+            break
+    return " ".join(x for x in out if x).strip()
+```
+
+**更重要的通則**：
+> **「重建型工具」的 parser bug 比資料 bug 更危險。** 索引看起來全綠（checker 7/7 ALL CLEAN），
+> 但**重建來源**（`01-disk-inventory.json` / `02-input-*.json` / `03-rows-G*.md`）早已被錯誤的 parser 寫壞。
+> `skill-index-check.py` 只驗**結構口徑**（row 數 / header / dangling / api_key 加總），
+> **不驗 purpose cell 的語意** → 19 筆失真的 purpose cell 可以一路通過所有 checker。
+
+→ 因此 **RRR 語意補測（purpose cell vs frontmatter description）必須是每輪的常規步驟**，
+不是「修一次就結案」的歷史債（呼應 Pattern RRR-2）。
+
+## Pattern UUUUU（2026-12-13 第四十六 run 初發現）：只加 row 不改 header → 三處口徑同時落後 1
+
+**現象**：`c73b6f113b`（`feat(skill): add x-image-prompt-collection skill and index registration`）
+新增了 1 筆 row，**但只加 row、沒更新任何 header**。
+
+**一次性打壞三個口徑**（這是為何「看起來只差 1」實際上要改三處）：
+
+| 口徑 | 修復前 | 修復後 |
+|---|---|---|
+| Summary `Active Skills` | 768 | 769 |
+| Category Map `Root-level Skills` + section header | 160 | 161 |
+| api_key breakdown `需要` | 32 | 33 |
+
+**偵測指紋**：`skill-index-check.py` 的 check **[1] / [2] / [6] 同時報錯，且三者差異都是 1** →
+這個組合**本身就是「只加了 row 沒改 header」的指紋**。若三者差異數字不同，則是另一種成因（別亂套這個修法）。
+
+**修復**：走 `generate_index_rows.py` → `merge_index.py` 全流程，**不要手改 header** ——
+手改會漏掉 Category Map 與 api_key breakdown 兩處。
+
+**驗證關鍵**（防止「修壞一個正確的索引」）：
+```bash
+# 修復前後的 path set 必須完全相同 —— 證明純 header 修復、無增刪任何 skill
+python3 - <<'PY'
+import re, subprocess
+ROW = re.compile(r'^\| [^|]+\| [^\s|]+\.md\s+\|')
+def paths(t):
+    return [[p.strip() for p in l.strip().strip('|').split('|')][1]
+            for l in t.splitlines() if ROW.match(l)]
+old = subprocess.run(['git','show','HEAD:docs/Skill_Index.md'],capture_output=True,text=True).stdout
+new = open('docs/Skill_Index.md').read()
+po, pn = paths(old), paths(new)
+print(len(po), len(pn), "added:", set(pn)-set(po), "removed:", set(po)-set(pn))
+PY
+```
+
+## Pattern VVVVV（2026-12-13 第四十六 run 初發現）：`git stash` 會把「尚未 stage 的刪除」從 commit 裡偷走
+
+**現象**：一個宣告「move 5 個檔案」的 commit，最後只做了一半——**新增到位、刪除遺失**，
+檔案同時存在兩個位置（內容 byte-identical → **walker 不報錯、checker 不報錯**）。
+
+**根因序列**：
+1. 作者 `git add` 了**新增**檔，**刪除尚未 stage**
+2. `git stash`（或 rebase 開始時的 autostash）掃走工作樹 → **未 stage 的刪除一併進 stash**
+3. `git stash pop` / `rebase --continue` 只還原了 **staged 的那半** → commit 缺刪除
+4. **stash 裡留著 `DD`（兩邊都刪）的記錄**——這是唯一的線索
+
+**通則**：
+> **「move / rename / 重構」類 commit 必須驗證兩端。**
+> `git show --stat` 看到只有 `+` 沒有 `-` → commit 只做了一半。
+> 正確的 move 應該呈現 `R`（rename）或成對的 `+`/`-`。
+
+**偵測手法**：
+```bash
+git show <commit> --stat --name-status   # 有 + 無 - → 只做了一半
+git show stash@{N} --name-status          # 出現 DD → 另一半在 stash 裡
+```
+
+**防禦**：
+1. `git stash` 前先 `git status` 確認**沒有未 stage 的刪除**（`git stash push -- <paths>` 可限定範圍）
+2. rebase 前確認工作樹乾淨（**不要在有 pending deletion 時開 rebase**）
+3. 對「move」類 commit 用 `--name-status` 驗兩端
+
+**相關：孤兒 rebase 的處置**（2026-12-13 第四十六 run 實戰）
+
+Vault 卡在 rebase 中逾 3 小時、無 live git 行程、無 `.git/index.lock`、近 30 分鐘工作樹 0 變動
+→ 判定為**孤兒 rebase**（非進行中作業）→ 可安全接手。
+
+衝突兩側**都是有效新增內容**（不是重複）時，正確解法是**合併保留兩側**，不是二選一：
+```
+edit → 保留 HEAD 側 + 保留 theirs 側（修正 theirs 側自帶的格式瑕疵）
+git add <conflicted file>
+GIT_EDITOR=true git rebase --continue
+```
+事後驗證：全 vault **0 個 conflict marker**、兩側內容皆在、被引用筆記確實存在於磁碟。
+
+## 附：2026-12-13 16:00 UTC run 新增參考
+
+- **[references/skill-index-2026-12-13b-session.md](references/skill-index-2026-12-13b-session.md)** — 第四十六 run（本機 `/home/pigo`）：實質修復輪，3 個真實缺陷。① **索引口徑假綠**：`c73b6f113b` 只加 row 不改 header → Summary 768→769 / Root-level 160→161 / api_key 需要 32→33 **三處同時落後 1**（Pattern UUUUU，指紋 = check [1][2][6] 同報且差異皆為 1）；雙向比對 disk-only=0 / index-only=0 → row 本身正確，純 header 問題；走 `generate_index_rows.py`→`merge_index.py` 修復，**path set vs HEAD 完全相同（769=769、added 0 / removed 0）** 證明純修復。② **重建管線 parser bug**（Pattern TTTTT）：`frontmatter()` 手寫 YAML 掃描器 + `_read_block_scalar()` 在**第一個空行**截斷 block scalar → **19 筆 purpose cell 失真**（14 block-trunc + 1 quote-strip + 2 backslash），**checker 7/7 全綠卻全數漏判** → 改用 PyYAML（803 檔 0 解析失敗）+ 修空行邏輯 → **RRR mismatch 19→0**。③ **Vault 孤兒 rebase 救援**：卡在 `pick 03e78c90d` 逾 3 小時（無 live git 行程 / 無 index.lock / 近 30 分鐘 0 檔案變動）→ 衝突兩側皆有效新增 → **合併保留兩側**（順手修正 theirs 側自帶的 11 欄畸形分隔列，origin/main 確認無此瑕疵）→ `rebase --continue` 成功 → **0 behind / 2 ahead**、全 vault 0 conflict marker。④ **Pattern VVVVV**：`git stash` 把未 stage 的刪除從「move」類 commit 裡偷走 → Vault 5 組 news 檔重複（byte-identical → walker/checker 皆不報錯），另一半 deletion 滯留 `stash@{0}`（`DD` 記錄），因同 stash 混有他人 index 更新且含舊 `last_ingest` → **本輪只記錄不動作，待人工裁決**。⑤ **REVERSE-DRIFT 方向判定**：canonical 4043 行 vs repo 4055 行 → 是 **repo 領先**，`sync-to-workspace.sh` 的 canonical→workspace 方向會**把新內容蓋回去**（陷阱）→ 改由 repo 補齊 canonical；最終 **SKILL.md 五副本 md5 全等 `6329ffac…`**、references **157 × 3 棵樹 byte-identical**、`sync-check.py` CLEAN / exit 0、REVERSE-DRIFT 消除。⑥ 其他：`c73b6f113b` 之外的索引零增刪；cron output 22 目錄 max 50 < 500 無需清理；backup 7 份（保留上限 7）正常；**Hermes cron 5 個 job error**（晚報/Gmail/Digest/X 監控皆為「工具迭代上限截斷，未完成 commit/push」→ 與 Vault rebase 滯留同根源）；**`Weekly Vault Defrag` job 的 vault 路徑錯誤**（寫 `/home/pigo/Documents/Pigo`，實際 `Pigo_Obsidian`）待修。

@@ -1,4 +1,9 @@
 # Skill Index — 2026-09-23 Session
+> ⚠️ **2026-12-11 更正（Pattern RRRR）**：本檔記載的 row-count regex
+> （形如 `re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l`）**是錯的** ——
+> 它會把 **Category Map 的說明列**算成資料列（該列字面含 `SKILL.md`）→ count 多 1 → 假 drift。
+> 正確口徑：`re.match(r'^\| [^|]+\| [^\s|]+\.md\s+\|', l)`（錨定「第二欄是路徑且以 .md 結尾」）。
+> 詳見 SKILL.md 的 Pattern RRRR。**本檔其餘內容保留為當時的歷史記錄。**
 
 ## 口徑狀態
 - **口徑 607 = header = 全 8 sections 正確**

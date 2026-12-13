@@ -110,8 +110,8 @@ dangling_patterns = [
 import os
 import re
 c=open(os.path.expanduser('~/Documents/Agent/docs/Skill_Index.md')).read()
-rows=[l for l in c.split('\n') if l.startswith('| ') and 'SKILL.md' in l
-      and 'Root-level Skills (standalone)' not in l and 'Category | Count |' not in l]
+rows=[l for l in c.split('\n')
+      if re.match(r'^\| [^|]+\| [^\s|]+\.md\s+\|', l)]
 actual=len(rows)
 m=re.search(r'- Active Skills:\s*\*{2,3}(\d+)\*{2,3}', c)
 header=int(m.group(1)) if m else 0

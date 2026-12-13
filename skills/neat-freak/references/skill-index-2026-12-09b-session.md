@@ -87,7 +87,7 @@ import os,re
 lines=open('docs/Skill_Index.md').read().split('\n')
 idx=set()
 for l in lines:
-    if re.match(r'^\| [A-Za-z0-9]', l) and 'SKILL.md' in l:
+    if re.match(r'^\| [^|]+\| [^\s|]+\.md\s+\|', l):
         m=re.search(r'(skills/[^\s|]+\.md)', l)
         if m: idx.add(os.path.normpath(m.group(1)))
 SKIP={'.git','node_modules','__pycache__','.venv','_dead-skills','.agents','examples','test','fixtures'}
