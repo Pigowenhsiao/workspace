@@ -13,9 +13,12 @@ with --apply, repair ONLY prose text:
   * a line is only rewritten if ftfy badness DROPS and CJK char count RISES
     (or the line shrinks — one broken 3-byte CJK char occupies 3 codepoints).
 
-Gate semantics (Pattern 11-04): default scan roots are the two live skill trees
-(canonical ~/.hermes/skills and Agent workspace skills/). vendor/ and
-skill-backups/ are archive zones and are excluded by default.
+Gate semantics (Pattern 11-04): default scan roots are the live skill trees
+(canonical ~/.hermes/skills, hermes-agent/profiles runtime copies, and the
+Agent workspace skills/). Sealed/archive zones — vendor/, skill-backups/,
+_dead-skills/, _archived/, Unused_Codex_Skills/ — are excluded by default
+(run 49: the PR #4 merge imported ~1,600 branch-snapshot files whose legacy
+mojibake sat mostly in these zones; 35 of 91 hits were sealed-zone noise).
 
 Usage:
   python3 mojibake-repair.py [--apply] [--root DIR]...
@@ -42,7 +45,8 @@ CFG = TextFixerConfig(uncurl_quotes=False, fix_character_width=False,
                       normalization=None)
 
 SKIP_DIRS = {'.git', '.archive', '__pycache__', '.hub', '.curator_backups',
-             'vendor', 'skill-backups', 'node_modules', '.dreams', 'dreaming'}
+             'vendor', 'skill-backups', 'node_modules', '.dreams', 'dreaming',
+             '_dead-skills', '_archived', 'Unused_Codex_Skills'}
 CJK = re.compile(r'[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]')
 INLINE_CODE = re.compile(r'(`[^`\n]*`)')
 
