@@ -1444,3 +1444,13 @@ GIT_EDITOR=true git rebase --continue
 ## 附：2026-12-14 06:00 CST run 新增參考
 
 - `references/skill-index-2026-12-14b-session.md` — 第四十七 run（/home/x）：五 Phase 全綠，無新 Pattern；P1 兩副本差異＝MMMM 並陳 superset（run 46 裁決沿續、零結構動作）；collision 91/81 持平、mojibake 12,889 檔 0 hits、cron-declared UNRESOLVABLE=[]；backup 03:01 已跑（21 份）
+
+- `references/skill-index-2026-12-14c-session-xhost.md` — 第四十八 run（/home/x；同名 `skill-index-2026-12-14c-session.md` 為本機 /home/pigo 第四十八 run，兩者並存不覆蓋）：upstream date-priority synthesis `5b7bbf20`（PR #4）雙層 damage——workspace copy 缺 51 檔（49 session refs + 2 scripts，SKILL.md 附錄 dead-link 證明係合成 side-effect）+ 14 檔被舊 branch 狀態覆蓋（ws-only 行全係 /home/pigo、/Users/pigo 舊路徑）→ canonical 為準全數 restore/覆蓋；同一 merge 引入 `a2d66c1b` dead-skill archive → Skill_Index 17 dangling rows 移除、三口徑重算 769→752（api 33/197/522）；Skill_Category [7] claim 595→581 自我修復；Pattern SSSS 候選（dead-link 檢查＝合成 side-effect vs 有意清理的判定法）
+
+## 附：2026-12-15 06:00 CST run 新增參考
+
+- `references/skill-index-2026-12-15-session.md` — 第四十九 run（/home/x）：`5b7bbf20` 合成第二輪 damage 修復——memory P0/P2 以 canonical 回補（≡`dee6cef8` 逐字節驗證）、handoffs 21 檔回補（canon 20＋repo-only 1 自 `5b7bbf20^` checkout，跨主機聯集 17 檔保留）；54 檔分歧 superset 分類→3 檔機械同步（darwin/weather `triggers:`→canonical、aihot 繁中介紹→ws）、51 真分歧留裁決；cron output 7 天保留首跑 −258 檔/8.4 MB；vault dangling 清零；分類器升格 `scripts/classify-skill-diff.py`；mojibake gate 密封區排除升格（`_dead-skills`/`_archived`/`Unused_Codex_Skills`）＋live 區 `--apply` 修復 56 檔、複測 0 hits／exit 0（PR #4 merge 帶入 91 legacy hits、35 屬密封區噪音）
+
+## 附：2026-12-15 06:00 UTC run 新增參考
+
+- `references/skill-index-2026-12-15b-session.md` — 第五十 run（/home/pigo）：3 個真實缺陷全修——①worktree `docs/Skill_Index.md` 被舊版覆蓋（**HEAD blob 對、worktree blob 錯**，RRR 1→0；**checker 7/7 全綠不保證 worktree 正確，必須另比對 worktree blob vs HEAD blob**）；②Vault 半套搬遷（**Pattern VVVVV 再犯**：`git commit -- <paths>` 漏帶 source deletion → `A` 而非 `R` → `git commit --amend` 補齊；**move 類 commit 必須驗兩端**）；③上游樹合成傷害量化（`merge-tree` 實測 **138 檔 skills/ 刪除且磁碟無任何對應副本**、`_dead-skills` 1,555→15,587、merged index 755 rows vs header 752）→ **Agent repo 不合併**，改以**選擇性 restore** 吸收上游實質內容（9 個 2026-07 handoff + 12-15 session ref + 12-14c 改名 `-xhost.md` 兩版並存）；**Vault 合併成功（0 衝突，HF-papers 61 section 完整保留）**，merge 前用 **path-limited stash** 處理其他 worker 的 2 個 blocker。
