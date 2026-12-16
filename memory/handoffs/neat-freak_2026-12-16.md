@@ -83,9 +83,9 @@ neat-freak skill 多副本完整性、Skill_Index 口徑、上游 merge 吸收�
 - 上游兩輪新 commit（`649a07cbd0` run-52/53、`e9aa338f03` run-54）各帶新附錄與 session ref
 - **分兩次吸收**（避免與上游中途更新撞車）：
   - 第一輪：run-52/53 → `347b67b0`（1,472 行）＋ `rrr-purpose-check.py` ＋ references 166 → 168
-  - 第二輪：run-54 → **`b898542a`（1,476 行）** ＋ references 168 → **169**
+  - 第二輪：run-54 → **`b898542a`（1,476 行）** ＋ references 168 → **169**（上游 12-16b 還原後 170）
 - repo-root mirror `neat-freak/references/` 從 19 檔補到 **27 檔**（run-52 指出的 sync-check 盲區）
-- 收盤：5 副本 md5 全等 `b898542a`、references **169** × 3 棵樹、`sync-check.py` **CLEAN**
+- 收盤：5 副本 md5 全等 `b898542a`、references **170** × 3 棵樹、`sync-check.py` **CLEAN**
 
 ### ✅ Phase 7 — 記憶三軌
 - `P0-core.md` → canonical ↔ Agent repo **IDENTICAL**（md5 `ab3f10a6…`）
@@ -110,13 +110,13 @@ neat-freak skill 多副本完整性、Skill_Index 口徑、上游 merge 吸收�
 | Vault 44 檔 | merge `origin/main`（含 run-54），7 個 rename/rename 衝突全解 | `4a1aeb0e1` |
 | Vault 1 檔 | 12 條 stale index link 重指向 | `b4827f7b1` |
 | Vault 13 檔 | 補 title/tags 滿足 frontmatter CI | `b5e6a48b8` |
-| Agent repo | 吸收 run-52/53/54 refs + `rrr-purpose-check.py`、5 副本收斂 | `342aa43270`、`cf790bdfe7` |
-| OpenClaw workspace | 吸收 run-52/53/54 refs、5 副本收斂 | `9843b94`、`c06d091` |
+| Agent repo | 吸收 run-52/53/54 refs + `rrr-purpose-check.py`、5 副本收斂、run-55 session ref（改名 12-16d 避免與上游 12-16b 撞名） | `342aa43270`、`cf790bdfe7`、`3fe9f87fee` |
+| OpenClaw workspace | 吸收 run-52/53/54 refs、5 副本收斂、run-55 session ref（12-16d）＋還原上游 12-16b | `9843b94`、`c06d091`、`4ea9c08` |
 
 ### ✅ Commit 狀態
 - **Vault** `wip/pigoserver2-neatfreak-20261216`：**0 behind / 7 ahead**，已 push → **PR #18 OPEN / CLEAN / MERGEABLE，4/4 CI 全綠**
-- **Agent repo** `codex/neat-freak-2026-12-15`：**55 behind / 5 ahead**，已 push
-- **OpenClaw workspace** `codex/neat-freak-2026-12-15`：**已 push**（`c06d091`）
+- **Agent repo** `codex/neat-freak-2026-12-15`：**55 behind / 8 ahead**，已 push（`3fe9f87fee`）
+- **OpenClaw workspace** `codex/neat-freak-2026-12-15`：**已 push**（`4ea9c08`）
 
 ## Source Chain
 
