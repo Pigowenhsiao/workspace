@@ -92,3 +92,34 @@ done
 - Vault：`wip/pigoserver2-rescue-20261217` → commit `0f82b2713` → 已 push → **PR #21 OPEN / CLEAN / MERGEABLE / 4-4 CI 綠**
 - Skill：canonical 吸收上游 run-55 附錄 + 本輪 run-56 附錄 → 5 副本收斂 → Agent repo + OpenClaw workspace 同步
 - Handover：`memory/handoffs/neat-freak_2026-12-17.md`
+
+## 加測補記：孤兒分支是系統性問題（不只 PR #18）
+
+PR #18 事件促使本輪做**全 Vault 分支孤兒掃描**（超出前幾輪範圍，但直接對應同一失效模式）：
+
+```bash
+# 對每個本機分支，算「不在任何 remote ref」的內容
+remotes=$(git for-each-ref --format='%(refname)' refs/remotes)
+allremote=$(for r in $remotes; do git -c core.quotePath=false ls-tree -r --name-only "$r"; done | sort -u)
+for b in $(git branch --format='%(refname:short)'); do
+  n=$(git -c core.quotePath=false ls-tree -r --name-only "$b" | sort -u | comm -23 - <(echo "$allremote") | wc -l)
+  [ "$n" -gt 0 ] && echo "$b: $n 個檔案只在本地"
+done
+```
+
+**結果**：6 個分支有內容不在任何 remote ref —— `x-agent/local/...`（42 篇 x-note，PR #18 事件）、
+`wip/ubuntu-x`（3 篇 arXiv）、`vault-sync-2026-10-13`（1202 檔）、
+`tmp/finance-push-20261214`（2 檔）、3 個 `backup/pre-sync-*`（各 6-30 檔）。
+
+**處置**：
+- `wip/ubuntu-x` → **fast-forward push**（先驗 `merge-base --is-ancestor origin/<b> <b>`）
+- 其餘 5 個 → push 到 `backup/<name>-preserved`（**保留分支、不要合進 main**）
+- 收盤複驗：`branches with content NOT in any remote ref: 0`
+
+**內容層驗證**：slug / URL / body-hash 三重比對 → 多數「唯一」其實是**上游搬檔造成的路徑落差**
+（同內容、不同檔名），不是真實資料遺失。真正獨有的只有 1 份
+`07-Daily/Manufacturing/2026-09-03_finance-cron-summary.md`（已隨分支保存在遠端）。
+→ **教訓**：分支差異數量 ≠ 資料遺失數量。判定前必須做內容層比對，否則會誤報大量「遺失」。
+
+**push 紀律**：每次 push 前必驗 fast-forward，**絕不 force push**；backup 分支用
+`git push origin <local>:<remote-new-name>` 推到**新** ref，不覆寫既有遠端分支。
