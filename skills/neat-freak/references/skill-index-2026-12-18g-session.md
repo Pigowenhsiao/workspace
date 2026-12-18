@@ -46,21 +46,39 @@ cf5d20de2 (HEAD)              total=86  inbox=43
 
 ### 精確分類（source_url 為準，全 tree 比對）
 - **19 對 = 真重複**：同一 `source_url` 在 `00-Inbox/` 與 `08-Learning/<dest>/` 各有一份
-  - body 長度比對：**INBOX-RICHER 11 / FILED-RICHER 5 / ~same 3** → 兩份是**不同生成批次**，不是 byte-identical
-  - section 結構比對：大致同構，但 INBOX 版多一個 H2 標題（例：`用 AI 做家族族譜…`）→ **INBOX 版含較完整原文**
-- **24 檔 = 真未歸檔**：`source_url` 在全 tree 唯一 → 這 24 檔確實需要 triage 落位
-  - 分佈：ylecun ×5、cyrilxbt ×3、sama ×1、steipete ×2、swyx ×2、poteto ×1、sairahul1 ×1、
-    geminiapp ×1、eng_khairallah1 ×1、dotey(已在別處)、amasad ×2、anthropicai ×2、claudeai ×1、0xcodez ×1
+- **4 檔 = ID-drift twin**：basename 與已歸檔副本相同，但 **tweet ID 不同** → 是獨立來源
+- **20 檔 = 真未歸檔**：`source_url` 在全 tree 唯一 → 確實需要 triage 落位
 
-### 索引現況
-`00-Inbox/index.md` 裡 **85 個 x-note row、66 個 basename 重複**：
-- 42 列指向 `../08-Learning/...`（已歸檔）
-- 43 列指向 `./`（00-Inbox 內）
-→ **索引同時登記了同一批檔案兩次**，其中 19 對重複列。
+**索引現況**：`00-Inbox/index.md` 裡 **85 個 x-note row、66 個 basename 重複**
+（42 列指向 `../08-Learning/...` + 43 列指向 `./`）→ **同一批檔案登記兩次**。
 
 ### 為什麼這不是 run 57 已修過的「重複 frontmatter」問題
 run 57 修的是 `00-Inbox/index.md` 檔內的重複 frontmatter / 重複 section（同一檔內）。
 本輪是**跨檔案的檔案復活**：同一批實體在 main 的兩個路徑下各有一份不同內容的檔案。
+
+## Phase 2.5 — ⚠️ 收盤被上游搶跑：兩邊並發做同一件事
+
+本輪在 isolated worktree（`/tmp/nf-20261218`）完成完整處置並開 PR #30
+（43 個 rename R094–R100、零新增零刪除、24 檔 canonical frontmatter、
+index 0 殘留 `./`、7 目的地 index + 2 MOC 併入既有 section、log/STATUS 更新）。
+
+**但在 PR 開著等我回應時，上游 `ae7fa369e` 同時落地了同一份 triage**
+（「docs(vault): inbox triage — file 21, archive 22 dupes, dedup 12-16 x-note indexes」，
+由 `/home/x` 側的 neat-freak 00:00 run 執行）。
+
+**逐項稽核上游結果 vs 本分支：**
+
+| 面向 | 上游 `ae7fa369e` | 本分支 PR #30 | 勝出 |
+|---|---|---|---|
+| 完整性 | 43 檔全數存在於 origin/main，body 相似度 ≥0.85，0 截斷 | 同 | 平手 |
+| Index 死鏈 | **0 死鏈**（3,739 條 md link） | 169（刻意保留 `cf5d20de2` 基線） | **上游** |
+| 副本 provenance | `status: archived` + `archived-date` + `duplicate-of: <canonical>` | 只有 `status: archived` | **上游** |
+| 副本命名 | `04-Archive/inbox-dedup-2026-12-19/` | `...-2026-12-18/` | 平手 |
+| 分類差異（3 檔） | ID-drift twin → 歸檔 + duplicate-of | ID-drift twin → 各自歸檔到 live 目錄 | **上游**（保住原檔 + 明確出處，勝過製造第二份近似筆記） |
+| 根因診斷 | 同一結論（resurrection 型 merge-back damage） | 同 | 平手 |
+
+→ **上游結果完整、無損、索引衛生更好、provenance 更好** → **關閉 PR #30**（附稽核說明），
+刪 remote branch 與兩個 worktree，**不 reconcile**（上游已達成同樣目標，合併只會製造衝突與第二份近似筆記）。
 
 ## Phase 3 — Skill 副本收斂
 
@@ -102,6 +120,20 @@ run 57 修的是 `00-Inbox/index.md` 檔內的重複 frontmatter / 重複 sectio
 4. **`ftfy.badness()` 不能單獨當 mojibake 守門** —— canonical `mojibake-repair.py` 有 fence 感知、
    inline-code 排除、`fix_encoding` 逐行比對（CJK 數量上升）三重條件；裸用 `badness()`
    對含教學範例的 SKILL.md 會給 16 分假陽性。
+
+5. **🔴 新 Pattern BBBBBB：並發工作的同一 vault 修復會互相踩** —— 本輪與上游 `/home/x` 側的
+   neat-freak 00:00 run **同時**對同一批 x-note 做 triage。兩邊各自開工、各自 commit，
+   本輪甚至已完成全部驗證並開出 PR #30（43 rename、零刪除、CI 3/4 綠），
+   上游卻在**同一時間**把同樣的處置推上 `origin/main` → PR 立刻變 CONFLICTING/DIRTY。
+   **教訓**：
+   ①**開 PR 前必須再 `git fetch` 並比對 `origin/main`**（本輪開 PR 前 fetch 是早 30 分鐘的事）；
+   ②**衝突不一定是「要解的問題」，也可能是「對方已經做完了」** → 先稽核對方結果的
+     完整性／無損性／索引衛生／provenance，再決定 reconcile 還是 close；
+   ③本輪稽核發現對方結果在**索引死鏈（0 vs 169）**與**副本 provenance（duplicate-of）**兩項都更好
+     → close 而非合併；
+   ④**稽核對方的必要腳本**：`source_url` 全 tree 唯一性、body 相似度 ≥0.85、
+     檔案數量守恆、index 死鏈數、\`duplicate-of\` 指向是否存在。
+   ⑤兩機同時對同一 vault 動手時，**應該先在群組/Slack 層面協調**，不要各自靜默開工。
 
 ## 其他量測
 
