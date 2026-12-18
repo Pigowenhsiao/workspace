@@ -39,5 +39,7 @@ description: 全域知識筆記快速索引與導航（自動產生）
   - title: OpenClaw 與 gstack 連結與實作要點
 - memory/learning/OpenClaw_Three_Tier_Memory.md
   - title: OpenClaw 三層記憶模型與外部知識庫架構
+- memory/learning/Stock_Quote_Cross_Verification_Sources.md
+  - title: 股價交叉驗證來源備援清單（Yahoo / CNBC / Stooq / Nasdaq）
 - memory/2026-05-03-memory-restore.md
   - title: 2026-05-03 OpenClaw Memory Restore
