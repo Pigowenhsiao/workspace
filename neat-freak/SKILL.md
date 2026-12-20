@@ -438,9 +438,71 @@ HEAD 的口徑比 origin/main 的 raw 行數更接近真實——因為 HEAD 已
 **預防**（給 upstream 的建議，非本次 workspace）：
 每次刪除 skill 目錄後，立即更新 Skill_Index.md 移除對應 row，不要留到下次同步才處理。
 
-你是**知識庫編輯**，不是打字員。打字員只會一直往後面追加，編輯會審視全局、
+你是**知識庫編輯**，不是打字員。打字員隻會一直往後面追加，編輯會審視全局、
 合併重複、更新過期、砍掉廢棄。你的工作是讓整個專案的知識體系始終保持在
 **整潔、準確、對新人友好**的狀態——像個龜毛工程師一樣。
+
+### Pattern AAAAAAA（2026-12-20）：cron「留你裁決」項的三個機械式誤判
+
+cron 回報的「未處理（留你裁決）」清單是**敘述**，不是**驗證結果**。
+實際動手時三項全與敘述有落差，每項都有一個可在 5 秒內驗證的機械式檢查：
+
+1. **「整目錄 untracked」→ 先 `git ls-files <dir>`。**
+   `.vault-index/` 被描述為「長期 untracked」，實測目錄內 **5 檔已版控**
+   （README.md / config.json / index_vault.py / query_vault.py / schema.sql），
+   只有 notes.db（366M）＋ .bak（330M）＋ rag/（4.0G, 12241 檔）是產物。
+   整目錄 ignore 雖不會弄掉已 tracked 的檔，但會**屏蔽目錄內未來的新檔** →
+   改 ignore 三條精確路徑。**規則：ignore 一個目錄前必查 `git ls-files`，
+   混合目錄一律列精確路徑，不寫目錄本身。**
+
+2. **「加一行就永久安靜」→ 先驗 trailing newline。**
+   `Pigo_Obsidian/.gitignore` 末行 `_temp_audio.mp3` **沒有 `\n`**；
+   直接 append 會黏成 `_temp_audio.mp3.vault-index/notes.db`（靜態檢查看不出來）。
+   用 Python 讀 bytes 判 `endswith(b"\n")` 再補，並用 marker 做冪等。
+
+3. **「frontmatter invalid」→ 先跑 YAML parser 拿 column。**
+   `guizang-material-illustration` 的 description 是 plain scalar 卻含
+   `Default language: Traditional Chinese` → ScannerError at col 622。
+   修法是單引號包，但**先確認內文無 `'` `"` `\`` `\`** 才敢包；
+   並先 grep repo 慣例（`skills/` 下 0 個 SKILL.md 用引號/block scalar →
+   這檔是唯一例外，不是慣例要跟著改）。
+
+**通用教訓**：裁決清單給的是「看起來是什麼」，動手給的是「實際是什麼」。
+三項共同點＝**敘述省略了邊界條件**（目錄內有 tracked 檔／檔尾無換行／scalar 含冒號）。
+每項驗證成本都低於 10 秒，**沒有一次需要靠猜**。
+
+### Pattern AAAAAAA 續（2026-12-20，同輪）：git 現場的兩個「看起來壞了其實沒有」
+
+接手 60 個 repo 時，`git status` 的異常訊號有兩個是**淺抄本（shallow clone）的
+預期行為**，不是故障：
+
+4. **detached HEAD + 無 remote refs ≠ 壞掉。**
+   `Strata-Qwen4-test` 呈現「無分支」且 `git branch -r` 全空，看起來像 clone 壞了。
+   實測 `git rev-parse --is-shallow-repository` → **4 個 repo 全部 shallow=true**
+   （`sd.cpp` depth=1，`rev-list --count HEAD` = 1）。
+   而 `Strata-Qwen4-test` 的 `remote.origin.fetch` 是
+   `+refs/tags/v0.2.26:refs/tags/v0.2.26` —— **tag-only refspec，故意釘在 tag 上**。
+   沒有 branch 可 commit，所以要**先建 branch** 才能落 commit，否則變 dangling。
+
+5. **多 remote 時，`@{u}` 追蹤的未必是「你自己那個」。**
+   `Strata-V100` 有兩個 remote：`origin` = jmnargi upstream（HTTPS，無憑證）、
+   `mine` = Pigowenhsiao fork（SSH，可推）。`branch.main.remote` 指的是 **`origin`**，
+   所以 `git rev-list --count @{u}...HEAD` 回 `0 0` 讓我誤判「已同步」；
+   實際 `mine` 落後 **134 commits**，且上面有一個 local 缺的真修復
+   （`git cherry` 標 `+`、`prefill.cpp` 兩邊 md5 不同）。
+   **規則：推之前先 `git config --get branch.<b>.remote`，別假設 remote 名字。**
+
+6. **落後 134 commits（含 35 個 merge）→ merge，不要 rebase。**
+   rebase 會把 35 個 merge commit 壓平。`git merge` 保留拓撲，
+   且讓 `mine/main` 一次追上（順便把舊鏡像同步）。
+   自動合併成功（ort strategy），`merge-base --is-ancestor` 實證修復已入血脈。
+
+**附帶**：`hyperflow-two-time.patch`（662 行）用 `git apply --check -R` 驗證
+**已 apply**（反向套得通 = 內容已在 working tree）→ 它是冗餘備份，
+commit 進去當記錄即可，別再重複套一次。
+
+> 全機 repo 掃描的完整程序、三個假警報的驗證指令、修復決策表、
+> `.gitignore` 四條 hygiene 規則 → `references/git-repo-triage.md`。
 
 ## 為什麼這件事重要
 
@@ -1519,12 +1581,18 @@ GIT_EDITOR=true git rebase --continue
 
 - `references/skill-index-2026-12-20-session.md` — 第六十二 run（/home/x）：平行 triage 確認＋legacy 復活清理＋超長檔名修復——①**Pattern BBBBBB 第二變體（並發搶跑）**：pigoserver2 `aba8cb377`（12-19 16:50）已歸檔同一批 40 檔（two-scouts 分類）；本機 fetch 前已獨立完成同批 triage → rebase 撞車 → `reset --hard origin/main` theirs wins、本機 commit 丟棄；分類差異 ~15 檔留 Pigo 裁決。**教訓：动手前 fetch 且逐則讀 `git log HEAD..origin/main`**（本輪 fetch 了但只對比 ledger，40 檔工白做）；ff-pull exit 1 可能是 no-op，要以 `git log HEAD..origin/main` 驗證 ref 移動。②**Pattern AAAAAA 第三變體**：PR #51 legacy merge 復活 00-Inbox 868 檔 → 679 basename-dup `git rm`、84 solo＋99 artifact 隔離 `04-Archive/legacy-inbox-pre-sync/` → 00-Inbox 恢復 3 常駐檔；清理僅造 1 死鏈（已 re-point）。③**6 檔超長檔名 259–264 B > ext4 255 B** → sparse-checkout `!path` 排除（clone-local，他機需等價設置）＋截斷改名（240 B＋sha1[:6]）隔離；`git rm --cached` 對 sparse 排除路徑須加 `--sparse`；`git diff --name-status` 的 $1 可能是 `R100`。④**merge-back damage 新變體**：`Agent/skills/neat-freak/SKILL.md` 被 Agent-repo PR #11 merge（`17704488`「main wins」）回捲 1,516→1,411 行 → 自 canonical 重同步；五副本 1,520 行 md5 全等。⑤audit-wikilinks unresolved 30,257＝legacy tree 基線（23,317 檔樹）；`log.md` 第二個 `## Log` section（line 89）留專輪。
 
-## 附：2026-12-19 17:45 UTC run 新增參考（/home/pigo 側，session ref 12-19h）
+## 附：2026-12-20 06:00 CST run 新增參考
 
-- `references/skill-index-2026-12-19h-session.md` — 第六十三 run（/home/pigo）：**上游 merge-back damage 體檢 + 選擇性吸收輪**——①**🔴 新 Pattern CCCCCCCC：上游 `origin/main` 的 Skill_Index 被 PR #11 merge 回捲**——`78406130c6`（merge PR #11，first parent `471bd67563`）把 `docs/Skill_Index.md` 從 **`3b5aefa8d8` 的 841 rows／841 header（section 全綠、對自身 tree 死鏈 0）** 改成 **580 rows／471 header（−109 drift、3 section 偏移、對自身 tree 死鏈 203）**；`git diff --name-status 471bd67563 78406130c6` 顯示該 merge 同時回捲 `docs/STATUS_ALL.md`（2443→190 行，**58 條 STATUS 條目蒸發**）、`skills/neat-freak/SKILL.md`（1,516→1,411）、`skills/neat-freak/scripts/skill-index-check.py`（Pattern RRRR regex 由 `^\| [^|]+\| [^\s|]+\.md\s+\|` 回捲成 `^\| [^|]+\| [^|]+\.md\s+\|`）、`skills/neat-freak/references/skill-index-false-drift-2026-07-22.md`（RRRR 更正註記被刪）與 4 份 07-2x/07-3x session ref（RRRR 警告被刪）。**「conflicts: main wins」不等於「main 的版本被保留」**——merge 取的是舊分支側。
-  ②**Pattern RRRR 再回捲 = 假 drift 復活**：上游 `false-drift-2026-07-22.md` 內嵌的驗證 snippet 回到舊 regex `^\| [a-z0-9]` → 實測 **rows=767 vs header=769（diff=2）** ＝假 drift；上游 `skill-index-check.py` 同步回捲成寬鬆 regex → 實測對上游自身 index **報 580 rows／471 header／DRIFT −109／580 dangling**（**假 CLEAN 與真 DRIFT 同時存在**：寬鬆 regex 讓 dangling 檢查命中 0 個路徑 → 與真實 203 死鏈矛盾）。
-  ③**四個數字口徑必須分開量測**（本輪實作）：`rows`（regex 命中數）／`header`（Summary 宣告數）／`sectionOff`（per-section 偏移數）／`danglingVsOwnTree`（**對該 commit 自身 `git ls-tree` 的死鏈數，不依賴任何磁碟**）。上表：841→(841/841/0/0)、776→(776/776/0/203)、580→(580/471/3/203)。**對自身 tree 量 dangling 才有跨主機可比性**（本機磁碟 1,589 個 SKILL.md ≠ 上游樹 → 對磁碟量會混進主機特定噪音）。
-  ④**選擇性吸收**：只吸收 **2 份 session ref（12-19／12-20）＋ SKILL.md 附錄**（上游 SKILL.md 1,520 行對本機 1,512 行是**純超集，零 `<` 行**）；**拒絕吸收** `docs/Skill_Index.md`（580/471/203 死鏈）／`docs/STATUS_ALL.md`（58 條蒸發）／`skills/neat-freak/SKILL.md`／`skill-index-check.py`／`false-drift-2026-07-22.md`／4 份 07-2x·07-3x ref。**SKILL.md 吸收會帶入受損的 script/ref 引用 → 必須逐檔驗證，不可整包 pull**。
-  ⑤**Vault 側乾淨**：`main` ff 至 `629ede38e`（run 62），**`00-Inbox` ＝ 3 常駐檔**（index／log／STATUS_ALL）、**0 檔真衝突**（14,253 md 掃描）、stash 5 筆皆他程序 WIP（未動）、本機 `aba8cb377`（12-19 16:50 triage 40 檔）**已在 `origin/main` 祖先鏈** → 上游 run 62 的「their wins」裁決與本機成果一致，無待合併分歧。
-  ⑥記憶三軌：P0 md5 `ab3f10a6` 全等／P2 md5 `1e301a99` 全等／**P1 MMMM 並陳沿續**（hermes 1,965 B vs repo 2,916 B，hermes md5 `4448516e` vs repo `707289ed`，runs 49–60 裁決不動）；**memory/ 雙向集合比對：hermes-only ＝ 0（無缺口）**，repo-only 95 檔為歷史 union（不刪）。
-  ⑦gates：sync-check **CLEAN**／skill-index-check **ALL CLEAN (7/7) 769**／RRR **769/0**／collision **660 unique・4 same-name・0 AMBIGUOUS**／mojibake **14,344 檔 0 hits**；cron output **0 待清**（<7 天門檻內）；backup **7 份**（上限 7，最新 `hermes-backup-20261219_000008.tar.gz` 116 MB）。
+- `references/skill-index-2026-12-20b-session.md` — 第六十三 run（/home/x）：**merge-back damage 第二波修復輪**——PR #11（`17704488`/`7ee69a51`「main wins」）四層回退、run 62 只修 SKILL.md 一層：①memory P0/P2（−131 行：Mojibake 段/憑證安全段/skill 樹規則段）←hermes canonical 回寫（`05eb907b`，`17704488^1` 與 canonical 逐字節相同證明方向）；②workspace 7 檔落後（4 July refs+false-drift 缺 RRRR 更正區塊、Readme 07-14 版、skill-index-check.py pre-RRRR regex）+ 12-20 session ref MISSING ←canonical（`f4c0edf5`，sync-check→CLEAN）；③**Skill_Index 841→471/580 rows/203 dangling** ←`3b5aefa8` 的 841 索引（實測 841⊋776 strict superset、與 Skill_Category 582 同期）+ pi-compaction-enabler row（471 唯一 live 而 841 缺者）+ 四處口徑同步（`98c4acf2`）；④x-note RRR purpose cell bb-browser→CDP（`36adf5e4`，RRR 639/0）。**🔴 Pattern 候選**：merge `--stat` 删除量（503,549 deletions/14,774 files）是「全層檢查」的驅使信號——>1000 行删除的 merge 必須逐層比對 memory/docs/skills 兩軌/references，不能只查目擊層；「上一輪 IDENTICAL」+「新 merge 落地」= 必須重測。**203 dangling 定性**：`a2d66c1b` _dead-skills 歸檔（440+ dead skills 含 yao-*）+ knowledge-vault 縮減（38→1）＝共享 origin/main 已定態（ls-tree 實證）→ MMMM 先例留 row 不砍。Gates：index [1][2][4][5][6][7] 綠/[3]=203 已知、frontmatter live 0 invalid（`_dead-skills/guizang` 1 invalid＝密封區）、collision 91/81 持平、mojibake 10,498/0、vault dangling 清零（fsck 零輸出、`07587c977`+`3cb8c803a` 清除）、backup 03:00 驗證（21 份/9.6 GB）、cron output −4 檔/658 KB；competing push `0054cfb7` rebase 收編（Pattern LL 重演）。
+
+## 附：2026-12-20 12:00 CST run 新增參考
+
+- `references/skill-index-2026-12-20c-session.md` — 第六十四 run（/home/x）：**legacy 復活第三輪＋Briefing 命名/去重**——①root `Daily/` 15 檔（PR #51 merge 第三次復活）：13 個 10 月晚報 byte-identical → git rm、2 個 08 月晨報舊版 → `04-Archive/legacy-daily-dup-2026-12-20/`；②08 月晨報收編 `07-Daily/Briefing/2026/08/`（全名＋classification_path＋relative link 修正＋新 index＋MOC 補列）；③05 月 12 檔短名 → 全名、index 重新生成（清除檔尾 append 的整份 CRLF 舊 body）；09 月 5 個短名副本＋未 filed 的 09-26 News-Update root 副本 rm；④`11-MOC/Index.md` rm（state.md「無害」註記再次過時）；⑤連結改寫 ×9。**🔴 顯示正規化陷阱**：terminal echo 把路徑 `/` 渲染成 `-`（hexdump 實證），照顯示手寫 sed pattern 對 bytes 不命中且無警告 → 路徑字串修改一律 hexdump/python repr 驗證；⑥5-copy SKILL.md drift（07:34 live-tree 單邊更新 git-repo-triage 指標）→ 重新同步。Gates：audit unresolved 30,257／ambiguous 467 持平、0 新斷鏈；vault `9f4119243`。
+
+## 附：2026-12-20 18:00 CST run 新增參考
+
+- `references/skill-index-2026-12-20d-session.md` — 第六十五 run（/home/x）：例行 run，五 Phase 全綠，無新 Pattern——vault 分歧 rebase 收斂＋push `1f09f9185`、fsck 零輸出；**12-19 x-agent 批次 39 檔狀態盤點**：無 PR 的 wip 分支 `pigo-nitro-inbox-triage-20261220` 已 filed 38 篇至 8 目的地＋digest，1 篇高風險保留（garrytan，basename 差集實證）→ **merge 時 38 份 inbox 副本變重複（AAAAAA 家族），merge 時 git rm**；P0/P2 identical、P1=MMMM 並陳沿續；sync-check CLEAN＋五副本 SKILL.md md5 全等 `d5d2b33d`；index-check [1][2][4][5][6][7] 綠／[3]=203 已知（MMMM）；frontmatter 856+1,797/0 invalid；RRR 639/0；collision 91/81 持平；mojibake gate 10,504/0；cron output −1 檔/4.9 KB；backup 03:00 已跑（21 份/9.6 GB）。
+
+## 附：2026-12-20 20:00 UTC run 新增參考（/home/pigo 側，session ref 12-20e）
+
+- `references/skill-index-2026-12-20e-session.md` — 第六十六 run（/home/pigo，weekly vault defrag）：**基準切換輪**——①**🔴 新 Pattern ZZZZ：共享 repo 上做批次修復，基準必須是 remote tip，不是本機分支**——本機 Vault 主分支落後 `origin/main` **6,712 commits**（`git rev-list --left-right --count` → `6712  6`），本機量到索引死鏈 842 條、`origin/main` 實測 **3,147 條**（**差 3.5 倍**）；照本機數字修再推 main ＝ 用舊快照覆蓋上游數千 commits 成果。**實測補強**：首次對 `cf1ae1988` 修復後 rebase，上游當晚又推 16 commits（`d8884b4a4` 同在做 stale-link 修補）→ rebase 衝突（`LLM-Wiki-Index.md` 3 處）→ **abort → `reset --hard origin/main` → 重跑完整修復 → 零衝突**。修正＝批次修復在**獨立 worktree（基於 `origin/main`）**執行、走 PR 合併。②**衍生硬體限制**：`/tmp` 是 **7.5G tmpfs、已用 80%（剩 1.6G）**，vault 24,767 檔 → `git worktree add /tmp` 直接爆 `unable to write file` + `fatal: 無法將索引檔案重設到修訂版「HEAD」`；備份寫 `/tmp` 也爆 `OSError: [Errno 122] Disk quota exceeded` → **worktree 與備份一律放實體磁碟**（`~/.hermes/cache/scratch/`）。③**🔴 新 Pattern WWWW：`./` 前綴必須先剝再解析**——`[[./08-Learning/…]]` 本身就是 vault-root 相對路徑，第一版掃描器判 DEAD → 153 筆假修復 → 數字不可信；解析順序加一步「剝 `./` 前綴」。④**🔴 新 Pattern XXXX：G5（source_url 碰撞）必須對「basename 完全相同」免疫**——vault 本身 source_url 重複群 2,523、byte-identical 635 組，同 URL 多檔是常態；basename 完全相同＝鏡像／衍生，不是「指錯了」；第一版因此拒掉 **87 筆真實可修的 B-moved** → **守門誤拒 = 假綠燈的變體**。⑤**🔴 新 Pattern YYYY：frontmatter 檢測器必須只認「leading block」**——第一版報 2,961 unterminated + 2,016 double-fm，實測 **2,960 筆是 body 內 `---` 水平線**被誤判成 fence、真實破損只有 **1 筆**（且在退役區）；2,016 double-fm 全是**合法雙區塊**。⑥Vault 五階段 defrag（基準 `origin/main`）：**1,538 條索引死鏈修復**（3,147 → 1,609，**−51.1%**，29 個 index 檔）、**frontmatter 實質破損 0**、刪除/rename **0/0**；安全驗證：unresolvable 1,493 筆逐一 probe **0 false dead**、43,262 條 resolved link 回磁碟驗證 **0 broken**、非 link 內容變動 **0 檔**。⑦**Vault PR #59 merged → `origin/main` `33276e0c7`**；主工作樹零污染（其他 pipeline 未提交變更一筆未動；vault 明文禁止 `git add -A` → 全程在 worktree 內操作）。⑧Agent repo：`origin/main` 領先本機 **218 commits**，本機 `0a4f538608`（run 63／12-19h ref）為 branch-only → 選擇性吸收走 PR，不直接 push。⑨記憶 P0/P2 identical、P1 = MMMM 並陳沿續；sync-check CLEAN。⑩未做（需 Pigo 裁決）：**LLM-Wiki-Index 五份分岔仍無唯一權威**（`status/` 份已達 10.4MB／62,331 行＝root 份 77 倍，兩個 writer 同寫）、source_url 重複群 2,523、tag 11,654 unique／957 變體簇、ambiguous-active 407 條。
