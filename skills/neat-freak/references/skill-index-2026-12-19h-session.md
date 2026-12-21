@@ -29,7 +29,7 @@
 | `docs/Skill_Index.md` | 841 rows／841 header（對自身 tree 死鏈 0） | 580／471 | DRIFT −109、3 section 偏移、對自身 tree 死鏈 203 |
 | `docs/STATUS_ALL.md` | 2,443 行／70 條 | 190 行／13 條 | **58 條 STATUS 蒸發** |
 | `skills/neat-freak/SKILL.md` | 1,516 行 | 1,411 行 | 整體回捲（上游 run 62 已自行修復） |
-| `skill-index-check.py` | `^\| [^|]+\| [^\s|]+\.md\s+\|` | `^\| [^|]+\| [^|]+\.md\s+\|` | **Pattern RRRR regex 回捲** |
+| `skill-index-check.py` | `^\&#124; [^\&#124;]+\| [^\s\&#124;]+\.md\s+\` | `^\&#124; [^\&#124;]+\| [^\&#124;]+\.md\s+\` | **Pattern RRRR regex 回捲** |
 | `false-drift-2026-07-22.md` | 含 RRRR 註記 | 註記被刪 | 假 drift snippet 復活 |
 | 4 份 07-2x／07-3x ref | 含 RRRR 警告 | 警告被刪 | 同上 |
 

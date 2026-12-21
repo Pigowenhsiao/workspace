@@ -73,6 +73,7 @@
 **修正**：所有批次修復在 **獨立 worktree（基於 `origin/main`）** 執行，走 PR 合併。
 
 **衍生（硬體限制）**：worktree 與備份**一律放實體磁碟**（`~/.hermes/cache/scratch/`），**不要放 `/tmp`**：
+
 - `/tmp` 是 **7.5G tmpfs、已用 80%（剩 1.6G）**，vault 有 24,767 檔 → `git worktree add` 直接爆 `error: unable to write file …` + `fatal: 無法將索引檔案重設到修訂版「HEAD」`
 - 備份寫 `/tmp` 也爆過一次 `OSError: [Errno 122] Disk quota exceeded`
 
